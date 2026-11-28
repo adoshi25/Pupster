@@ -203,7 +203,9 @@ def test_full_hop_sequence_and_commands():
     r.link.set(mode=MODE_LAND)
     r.alt(0.0)
     r.link.set(landed_state=LANDED_ON_GROUND)
-    r.tick()
+    r.tick(1.5)
+    assert ("disarm",) not in r.link.calls  # LAND gets 2 s to disarm by itself first
+    r.tick(0.6)
     assert ("disarm",) in r.link.calls  # the backup disarm
     r.link.set(armed=False)
     r.tick()

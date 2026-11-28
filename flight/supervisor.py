@@ -411,7 +411,12 @@ class Supervisor:
             self.link.set_mode(MODE_LAND)
             self._last_land_cmd = now
         on_ground = t.landed_state == LANDED_ON_GROUND and (t.landed_age or 0) <= 1.0
-        if on_ground and t.armed and now - self._last_disarm_cmd >= self.cfg.disarm_retry_s:
+        if not on_ground:
+            self._on_ground_since = None
+        elif self._on_ground_since is None:
+            self._on_ground_since = now
+        if (on_ground and t.armed and now - self._on_ground_since >= self.cfg.backup_disarm_after_s
+                and now - self._last_disarm_cmd >= self.cfg.disarm_retry_s):
             self.link.disarm()  # a backup: LAND should disarm by itself
             self._last_disarm_cmd = now
             self._event("on the ground: backup disarm sent")
@@ -475,6 +480,7 @@ class Supervisor:
         self.land_confirmed = False
         self._last_land_cmd = -1e9
         self._last_disarm_cmd = -1e9
+        self._on_ground_since: Optional[float] = None
         self._to(State.LANDING, why)
         self.link.set_mode(MODE_LAND)
         self._last_land_cmd = self.clock()
