@@ -119,6 +119,33 @@ async def flight_tools() -> None:
 
         res = await tools.call(rig.ts, "land", {})
         check("land always asks the supervisor", res.ok and fake.calls[-1] == ("land",), f"got {res}")
+
+        # after an accepted hop, Pupper's readiness keeps being reported until the hop is over
+        fake = FakeFlight()
+        flight.set_flight_client(fake)
+        fake.state["state"] = "WAIT_AUTHORITY"
+        res = await tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 3})
+        n0 = sum(1 for c in fake.calls if c[0] == "pupper")
+        for _ in range(8):  # 4 s of (fake) time
+            rig.imu(tilt_deg=2, seconds=0.5)
+            await rig.clock.sleep(0)
+            for _ in range(50):
+                await T._real_sleep(0)
+        n1 = sum(1 for c in fake.calls if c[0] == "pupper")
+        check("while a hop waits for the pilot, Pupper's readiness is reported again and again (the supervisor "
+              "needs one under 2 s old)", n1 - n0 >= 4, f"{n1 - n0} reports in 4 s")
+        fake.state["state"] = "LANDED"
+        for _ in range(4):
+            rig.imu(tilt_deg=2, seconds=0.5)
+            for _ in range(50):
+                await T._real_sleep(0)
+        n2 = sum(1 for c in fake.calls if c[0] == "pupper")
+        for _ in range(4):
+            rig.imu(tilt_deg=2, seconds=0.5)
+            for _ in range(50):
+                await T._real_sleep(0)
+        check("... and stops once the hop is over", sum(1 for c in fake.calls if c[0] == "pupper") == n2,
+              f"calls {fake.calls[-4:]}")
     finally:
         rig.close()
 

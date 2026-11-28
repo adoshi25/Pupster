@@ -21,6 +21,8 @@ Status: proposals for the student and the TAs. Nothing here has flown.
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import os
 import sys
 from pathlib import Path
@@ -36,6 +38,10 @@ MAX_HOLD_S = 5.0  # the supervisor's max_hold_s
 FLIGHT_POSE_CONTROLLER = "flight_pose_controller"
 
 _client = None  # set_flight_client() replaces it (the desk tests use a fake)
+log = logging.getLogger("behaviors")
+REPORT_EVERY_S = 0.5  # the supervisor needs a Pupper report younger than 2 s to arm
+FLIGHT_STATES = {"WAIT_AUTHORITY", "ARMING", "CLIMB", "HOLD", "LANDING"}  # a hop is under way
+_reporter = None  # the task that keeps reporting Pupper's readiness during a hop
 
 
 def set_flight_client(client) -> None:
@@ -139,7 +145,30 @@ async def hop(robot: Robot, height: str, hold_seconds: float) -> Result:
         reply = client.hop(float(height), float(hold_seconds))
     except (RuntimeError, OSError, ValueError) as e:
         return Result(False, _unavailable(e))
+    if reply.get("ok"):
+        _start_reporting(robot, client)
     return Result(bool(reply.get("ok")), str(reply.get("message")))
+
+
+def _start_reporting(robot: Robot, client) -> None:
+    """Keep telling the supervisor how Pupper is while the hop is under way. It needs a fresh
+    "ready" when the pilot switches authority on, and lands if Pupper reports a fault in flight."""
+    global _reporter
+    if _reporter is not None and not _reporter.done():
+        _reporter.cancel()  # one reporter at a time, for the newest hop
+
+    async def report() -> None:
+        while True:
+            await robot.sleep(REPORT_EVERY_S)
+            try:
+                if client.status().get("state") not in FLIGHT_STATES:
+                    return  # landed, cancelled, pilot took over, or fault: the hop is over
+                client.report_pupper(*(await pupper_ready(robot)))
+            except (RuntimeError, OSError, ValueError) as e:
+                log.warning("flight: can't report Pupper's state: %s", e)
+                return
+
+    _reporter = asyncio.get_event_loop().create_task(report())
 
 
 async def land(robot: Robot) -> Result:
