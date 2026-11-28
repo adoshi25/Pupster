@@ -1,0 +1,195 @@
+"""Part 7 (final project): Flying Pupper. Gemini asks for a few bounded flight actions.
+
+Same two halves as every lab/ file (basics.py):
+
+  WHAT THE ROBOT DOES: flight_status, hop, land. They check what they can now,
+  then ask the flight supervisor (flight/service.py, its own process) through
+  FlightClient. The supervisor decides whether and when; ArduPilot flies; a
+  human safety pilot confirms every hop with the authority switch and can take
+  over at any time. Gemini is never in the control loop.
+
+  WHAT GEMINI READS: the @tool descriptions below.
+
+Why hop doesn't use robot.queue: the supervisor is the queue for flight. It owns
+the timing (wait for the pilot, arm, climb, hold, land) and keeps going if this
+server restarts (DESIGN.md §9). Its preflight also refuses unless Pupper's own
+queue is empty, so a hop never runs behind a walk. Like a queued job, hop
+replies as soon as the request is *accepted*; the outcome comes from flight_status.
+
+Status: proposals for the student and the TAs. Nothing here has flown.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+from robot_api import MOTORS_IDLE, Result, Robot  # noqa: F401
+from tool_registry import Param, tool
+
+# The heights the supervisor allows (its config: allowed_heights_m). Start with only 0.5 m.
+FLIGHT_HEIGHTS = ["0.5"]
+MAX_HOLD_S = 5.0  # the supervisor's max_hold_s
+# A fixed leg pose held by a simple position controller while armed (DESIGN.md §8). It
+# doesn't exist yet: its name is a placeholder until the TAs pick or write one.
+FLIGHT_POSE_CONTROLLER = "flight_pose_controller"
+
+_client = None  # set_flight_client() replaces it (the desk tests use a fake)
+
+
+def set_flight_client(client) -> None:
+    """Use this client (anything with status/hop/land/report_pupper) instead of the real one."""
+    global _client
+    _client = client
+
+
+def flight_client():
+    """The FlightClient for the local flight service, or None if the flight code isn't installed."""
+    global _client
+    if _client is None:
+        try:
+            from flight.service import FlightClient
+        except ImportError:
+            lab = Path(__file__).resolve().parent
+            for cand in (os.environ.get("FLIGHT_STACK_DIR"), lab.parent, lab.parent.parent / "flight_stack"):
+                if cand and (Path(cand) / "flight" / "service.py").exists():
+                    sys.path.append(str(cand))
+                    break
+            try:
+                from flight.service import FlightClient
+            except ImportError:
+                return None
+        _client = FlightClient()
+    return _client
+
+
+def _unavailable(e: Exception) -> str:
+    return f"the flight service is not available ({e}); nothing can fly"
+
+
+# ============================================================ what the robot does
+async def pupper_ready(robot: Robot) -> tuple[bool, str]:
+    """Is Pupper ready to be lifted? Flight pose held, nothing queued, not following, upright and still.
+
+    Not checked yet (no API for them in this repo): ears off, Pupper's battery.
+    """
+    st = robot.status()
+    if st["queued"] or st["running"]:
+        return False, f"Pupper is busy ({st['queued']} queued, running: {st['running']}); its queue must be empty"
+    if robot.following:
+        return False, "follow mode is on; turn it off first"
+    if robot.fallen:
+        return False, "Pupper has fallen over"
+    if not await robot.is_active(FLIGHT_POSE_CONTROLLER):
+        return False, f"Pupper is not in its flight pose ({FLIGHT_POSE_CONTROLLER} is not active)"
+    ok, why = robot.upright()
+    if not ok:
+        return False, why
+    return True, "flight pose, queue empty, upright and still"
+
+
+def _status_words(s: dict) -> str:
+    parts = [f"flight state {s.get('state')}", "armed" if s.get("armed") else "disarmed", f"mode {s.get('mode')}"]
+    if s.get("altitude_m") is not None:
+        parts.append(f"altitude {s['altitude_m']:.2f} m")
+    if s.get("battery_v") is not None:
+        parts.append(f"drone battery {s['battery_v']:.1f} V ({s.get('battery_v_per_cell')} V/cell)")
+    if s.get("cooldown_s_left"):
+        parts.append(f"cooling down, {s['cooldown_s_left']:.0f} s left")
+    text = ", ".join(parts) + "."
+    if s.get("passive_reason"):
+        text += f" The safety pilot has control: {s['passive_reason']}."
+    if s.get("fault_reason"):
+        text += f" FAULT: {s['fault_reason']} (a person must reset it on the ground)."
+    if s.get("failing_checks"):
+        text += " Can't hop yet: " + "; ".join(s["failing_checks"]) + "."
+    text += f" Last outcome: {s.get('last_outcome')}."
+    return text
+
+
+async def flight_status(robot: Robot) -> Result:
+    """Read-only: what the drone and the supervisor are doing, and what would stop a hop."""
+    client = flight_client()
+    if client is None:
+        return Result(False, "the flight code is not installed on this robot (flight_stack not found); nothing can fly")
+    try:
+        return Result(True, _status_words(client.status()))
+    except (RuntimeError, OSError, ValueError) as e:
+        return Result(False, _unavailable(e))
+
+
+async def hop(robot: Robot, height: str, hold_seconds: float) -> Result:
+    """Ask for one pilot-supervised hop. Replies at once: accepted (waiting for the pilot) or refused."""
+    # (1) NOW: the request itself
+    if height not in FLIGHT_HEIGHTS:
+        return Result(False, f"height {height!r} m not allowed; allowed heights: {FLIGHT_HEIGHTS} m")
+    if not (0 <= hold_seconds <= MAX_HOLD_S):
+        return Result(False, f"hold_seconds {hold_seconds:g} out of range: 0 to {MAX_HOLD_S:g} s")
+    client = flight_client()
+    if client is None:
+        return Result(False, "the flight code is not installed on this robot (flight_stack not found); nothing can fly")
+    # (2) Pupper's side of the preflight, reported to the supervisor (it refuses without a fresh "ready")
+    ok, why = await pupper_ready(robot)
+    try:
+        client.report_pupper(ok, why)
+        if not ok:
+            return Result(False, f"refused: Pupper not ready: {why}")
+        # (3) the supervisor decides; Gemini hears its reply word for word
+        reply = client.hop(float(height), float(hold_seconds))
+    except (RuntimeError, OSError, ValueError) as e:
+        return Result(False, _unavailable(e))
+    return Result(bool(reply.get("ok")), str(reply.get("message")))
+
+
+async def land(robot: Robot) -> Result:
+    """Land now. Always asked, never checked first: it preempts everything and is safe to repeat."""
+    client = flight_client()
+    if client is None:
+        return Result(False, "the flight code is not installed; if the drone is flying, the safety pilot must land it")
+    try:
+        reply = client.land()
+    except (RuntimeError, OSError, ValueError) as e:
+        return Result(False, _unavailable(e) + "; if the drone is flying, the safety pilot must land it")
+    return Result(bool(reply.get("ok")), str(reply.get("message")))
+
+
+# ============================================================ what Gemini reads
+FLIGHT_RULES = (
+    " Only fly when the user explicitly asks to fly or hop; never on your own idea. A human safety pilot"
+    " must confirm with a switch on their transmitter and steers the drone, so say that."
+)
+
+
+@tool(
+    "flight_status",
+    "Check the flying drone that carries Pupper: whether it is armed or flying, its flight mode, altitude,"
+    " battery, what the last hop did, and which checks would stop a hop right now. Read-only. Use it to"
+    " find out how a hop went instead of assuming.",
+)
+async def flight_status_tool(robot: Robot) -> Result:
+    return await flight_status(robot)
+
+
+@tool(
+    "hop",
+    "Pupper is attached under a drone. Ask for one short pilot-supervised hop: arm, climb to the height,"
+    " hold, land, disarm. Before calling, tell the user what is about to happen, e.g. \"Asking the safety"
+    " pilot for a half-metre hop for 3 seconds\"." + FLIGHT_RULES + " It replies at once: either accepted"
+    " (waiting up to 20 s for the safety pilot) or refused with the reason. Never retry a refusal unless the"
+    " user asks; tell them the reason. Call flight_status for the outcome.",
+    height=Param("string", "Height in metres. Only 0.5 is allowed for now.", enum=FLIGHT_HEIGHTS),
+    hold_seconds=Param("number", "How long to hover at the height, 0 to 5 seconds. Say 3 if the user doesn't."),
+)
+async def hop_tool(robot: Robot, height: str, hold_seconds: float) -> Result:
+    return await hop(robot, height, hold_seconds)
+
+
+@tool(
+    "land",
+    "Land the drone now (use when the user says land, stop flying, come down, or anything urgent while"
+    " flying). Always safe to call, even twice; it cancels a hop that hasn't started yet. If the safety"
+    " pilot has taken over, landing is up to them and this says so.",
+)
+async def land_tool(robot: Robot) -> Result:
+    return await land(robot)
