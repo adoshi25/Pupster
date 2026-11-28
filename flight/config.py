@@ -85,7 +85,7 @@ class FlightConfig:
     # ------------------------------------------------------------- preflight (§6)
     preflight_heartbeat_max_age_s: float = 1.5  # PROPOSAL: heartbeat younger than 1.5 s: ArduPilot's default is 1 Hz (A28, D-link-1)
     preflight_telemetry_max_age_s: float = 1.0  # PROPOSAL: attitude/altitude/battery/EKF/RC younger than 1 s
-    battery_cells: int = 6  # PROPOSAL: 6S assumed. CONFIRM ON THE BATTERY LABEL
+    battery_cells: int = 6  # fixed: 6S (22.2 V nominal), confirmed by the student (5200 mAh 100C pack)
     battery_rest_min_v_per_cell: float = 4.0  # PROPOSAL: a resting (disarmed) pack at or above 4.0 V/cell (~80%+ charged) to arm
     baro_steady_window_s: float = 2.0  # PROPOSAL: on the ground, look at the last 2 s of altitude...
     baro_steady_max_spread_m: float = 0.3  # PROPOSAL: ... it must stay within 0.3 m peak to peak
@@ -107,17 +107,17 @@ class FlightConfig:
     max_descent_rate_mps: float = 2.0  # PROPOSAL: falling faster than this outside LAND is implausible -> LAND
     min_plausible_alt_m: float = -0.5  # PROPOSAL: a relative altitude below -0.5 m in flight is implausible
     alt_source_disagree_m: float = 1.0  # PROPOSAL: two altitude sources more than 1 m apart -> implausible
-    # Battery (DECISIONS D-bat-*). A 2200 mAh 6S pack at 35-40 A hover runs at ~17C and sags hard,
-    # so landing is driven by mAh used, with sag-aware voltage checks behind it.
-    battery_capacity_mah: float = 2200.0  # PROPOSAL: 2200 mAh ("pretty sure"). CONFIRM ON THE BATTERY LABEL
-    battery_land_used_fraction: float = 0.65  # PROPOSAL: primary rule: LAND once 65% (1430 mAh) is used
-    battery_hop_reserve_mah: float = 160.0  # PROPOSAL: a hop needs ~15 s at ~38 A; refuse a hop unless this fits under the land mark
-    battery_sag_v_per_cell: float = 3.4  # PROPOSAL: LAND if the loaded voltage stays under 3.4 V/cell ...
+    # Battery (DECISIONS D-bat-6..9): 5200 mAh 100C 6S. ~45 A hover is ~9C, so sag is small (~0.2 V/cell);
+    # landing is driven by mAh used, with sustained-sag and floor voltage checks behind it.
+    battery_capacity_mah: float = 5200.0  # fixed: 5200 mAh, confirmed by the student
+    battery_land_used_fraction: float = 0.70  # PROPOSAL: primary rule: LAND once 70% (3640 mAh) is used
+    battery_hop_reserve_mah: float = 200.0  # PROPOSAL: a hop needs ~15 s at ~45 A (~190 mAh); refuse unless it fits under the land mark
+    battery_sag_v_per_cell: float = 3.5  # PROPOSAL: LAND if the loaded voltage stays under 3.5 V/cell (≈3.7 resting, ~10-15% left) ...
     battery_sag_hold_s: float = 1.0  # PROPOSAL: ... for more than 1 s (a climb's short dip doesn't count)
-    battery_floor_v_per_cell: float = 3.2  # PROPOSAL: hard floor: LAND at once on any reading at or under 3.2 V/cell
+    battery_floor_v_per_cell: float = 3.3  # PROPOSAL: hard floor: LAND at once on any reading at or under 3.3 V/cell
     # mAh and armed time count per pack from new_pack() (a person, on a fresh pack) or from an FC reboot
     # (its counter drops). The FC may stay powered over USB across a swap (ASSUMPTIONS A29).
-    max_pack_armed_s: float = 90.0  # PROPOSAL: early tests: at most 90 s armed per pack
+    max_pack_armed_s: float = 180.0  # PROPOSAL: early tests: at most 180 s armed per pack (~5 min of hover available)
     pack_min_left_s: float = 30.0  # PROPOSAL: refuse a hop with less than 30 s of that pack time left
     max_loop_period_s: float = 0.15  # PROPOSAL: a supervisor loop gap over 0.15 s (3 periods) is an overrun -> LAND
     rc_link_max_age_s: float = 0.5  # PROPOSAL: RC_CHANNELS older than 0.5 s means the radio link is in doubt

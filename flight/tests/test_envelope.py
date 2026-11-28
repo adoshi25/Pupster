@@ -142,7 +142,7 @@ def test_ground_altitude(a, ok):
         assert "0.5 m" in r
 
 
-# ------------------------------------------------------------------ battery (2200 mAh 6S, D-bat-*)
+# ------------------------------------------------------------------ battery (5200 mAh 100C 6S, D-bat-6..9)
 from flight.telemetry import PackState  # noqa: E402
 
 
@@ -154,51 +154,51 @@ def test_battery_rest(volts, ok):  # 4.0 V/cell x 6 = 24.0 V
         assert "4 V/cell" in r and "24.0 V" in r
 
 
-@pytest.mark.parametrize("volts, ok", [(22.0, True), (19.21, True), (19.2, False), (18.0, False)])
-def test_battery_hard_floor(volts, ok):  # 3.2 V/cell x 6 = 19.2 V; any single reading at the floor lands
+@pytest.mark.parametrize("volts, ok", [(22.0, True), (19.81, True), (19.8, False), (18.0, False)])
+def test_battery_hard_floor(volts, ok):  # 3.3 V/cell x 6 = 19.8 V; any single reading at the floor lands
     r = E.check_battery_flight(good(battery_v=volts), CFG, PackState(used_mah=0.0, sag_for_s=0.0))
     assert (r is None) == ok
     if not ok:
-        assert "hard floor 3.2 V/cell" in r
+        assert "hard floor 3.3 V/cell" in r
 
 
 @pytest.mark.parametrize("volts, sag_for, ok", [
-    (20.0, 0.5, True),    # 3.33 V/cell for 0.5 s: a climb's dip, no landing
-    (20.0, 1.0, True),    # exactly the hold time: not yet
-    (20.0, 1.01, False),  # held past 1 s: land
-    (20.5, 5.0, True),    # 3.42 V/cell is above the sag threshold however long
+    (20.7, 0.5, True),    # 3.45 V/cell for 0.5 s: a climb's dip, no landing
+    (20.7, 1.0, True),    # exactly the hold time: not yet
+    (20.7, 1.01, False),  # held past 1 s: land
+    (21.1, 5.0, True),    # 3.52 V/cell is above the sag threshold however long
 ])
 def test_battery_sustained_sag(volts, sag_for, ok):
     r = E.check_battery_flight(good(battery_v=volts), CFG, PackState(used_mah=0.0, sag_for_s=sag_for))
     assert (r is None) == ok
     if not ok:
-        assert "3.4 V/cell" in r and "1 s" in r
+        assert "3.5 V/cell" in r and "1 s" in r
 
 
-@pytest.mark.parametrize("used, ok", [(1000, True), (1429, True), (1430, False)])
-def test_battery_flight_mah(used, ok):  # 65% of 2200 mAh = 1430 mAh
+@pytest.mark.parametrize("used, ok", [(1000, True), (3639, True), (3640, False)])
+def test_battery_flight_mah(used, ok):  # 70% of 5200 mAh = 3640 mAh
     r = E.check_battery_flight(good(battery_v=23.0), CFG, PackState(used_mah=used))
     assert (r is None) == ok
     if not ok:
-        assert "1430 mAh" in r and "2200 mAh" in r
+        assert "3640 mAh" in r and "5200 mAh" in r
 
 
 def test_battery_flight_mah_falls_back_to_fc_counter():
-    assert "1430 mAh" in E.check_battery_flight(good(battery_v=23.0, battery_used_mah=1500), CFG)
+    assert "3640 mAh" in E.check_battery_flight(good(battery_v=23.0, battery_used_mah=3700), CFG)
 
 
-@pytest.mark.parametrize("armed_s, ok", [(89.9, True), (90.0, False)])
+@pytest.mark.parametrize("armed_s, ok", [(179.9, True), (180.0, False)])
 def test_battery_pack_time_in_flight(armed_s, ok):
     r = E.check_battery_flight(good(battery_v=23.0), CFG, PackState(used_mah=0.0, armed_s=armed_s))
     assert (r is None) == ok
     if not ok:
-        assert "90 s" in r
+        assert "180 s" in r
 
 
 @pytest.mark.parametrize("used, armed_s, words", [
-    (0, 0, None), (1270, 0, None), (1271, 0, "swap the pack"), (0, 60, None), (0, 60.1, "30 s left"),
+    (0, 0, None), (3440, 0, None), (3441, 0, "swap the pack"), (0, 150, None), (0, 150.1, "30 s left"),
 ])
-def test_pack_preflight(used, armed_s, words):  # a hop needs 160 mAh under the 1430 mAh mark, and 30 s of pack time
+def test_pack_preflight(used, armed_s, words):  # a hop needs 200 mAh under the 3640 mAh mark, and 30 s of pack time
     r = E.check_pack(good(), CFG, PackState(used_mah=used, armed_s=armed_s))
     assert (r is None) == (words is None)
     if words:
@@ -207,7 +207,7 @@ def test_pack_preflight(used, armed_s, words):  # a hop needs 160 mAh under the 
 
 def test_pack_preflight_is_in_the_preflight_list():
     reasons = E.preflight_reasons(good(), CFG, param_differences=[], ground_altitudes=[0.0] * 20,
-                                  pupper=None, worst_loop_period_s=0.05, pack=PackState(used_mah=1300))
+                                  pupper=None, worst_loop_period_s=0.05, pack=PackState(used_mah=3500))
     assert any("swap the pack" in r for r in reasons)
 
 

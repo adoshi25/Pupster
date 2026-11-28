@@ -312,7 +312,7 @@ def test_low_battery_lands_on_sustained_sag_not_a_dip():
     r.tick(0.2)
     r.link.set(battery_v=20.0)
     r.tick(1.2)  # the timer restarted at the recovery, then held > 1 s
-    assert r.sup.state == State.LANDING and "3.4 V/cell" in r.sup.land_reason
+    assert r.sup.state == State.LANDING and "3.5 V/cell" in r.sup.land_reason
 
 
 def test_battery_floor_lands_at_once():
@@ -325,12 +325,12 @@ def test_battery_floor_lands_at_once():
 
 def test_mah_counted_from_new_pack():
     r = Rig()
-    r.link.set(battery_used_mah=1300.0)  # the FC still counts the last pack (USB kept it powered)
+    r.link.set(battery_used_mah=3500.0)  # the FC still counts the last pack (USB kept it powered)
     r.ready()
     assert "swap the pack" in r.sup.request_hop(0.5, 3.0).message
     assert r.sup.new_pack().ok
     assert r.sup.status()["pack"]["used_mah"] == 0
-    r.link.set(battery_used_mah=1350.0)
+    r.link.set(battery_used_mah=3550.0)
     r.tick()
     assert r.sup.status()["pack"]["used_mah"] == 50
     assert r.sup.request_hop(0.5, 3.0).ok
@@ -342,9 +342,9 @@ def test_mah_land_mark_counts_this_pack():
     r.ready()
     r.sup.new_pack()
     r.to_hold()
-    r.link.set(battery_used_mah=500.0 + 1430.0)
+    r.link.set(battery_used_mah=500.0 + 3640.0)
     r.tick()
-    assert r.sup.state == State.LANDING and "1430 mAh" in r.sup.land_reason
+    assert r.sup.state == State.LANDING and "3640 mAh" in r.sup.land_reason
 
 
 def test_fc_reboot_resets_the_pack_count():
@@ -369,9 +369,9 @@ def test_pack_armed_time_accumulates_and_limits():
     before = r.sup.pack_armed_s
     r.tick(1.0)
     assert r.sup.pack_armed_s == pytest.approx(before + 1.0, abs=0.06)
-    r.sup.pack_armed_s = 90.0
+    r.sup.pack_armed_s = 180.0
     r.tick()
-    assert r.sup.state == State.LANDING and "90 s" in r.sup.land_reason
+    assert r.sup.state == State.LANDING and "180 s" in r.sup.land_reason
 
 
 def test_tilt_lands():
@@ -555,7 +555,7 @@ def test_status_lists_failing_checks():
     r.tick()  # status reads the snapshot taken at the last tick
     s = r.sup.status()
     assert s["state"] == "READY" and any("4 V/cell" in f for f in s["failing_checks"])
-    assert s["pack"]["land_mark_mah"] == 1430 and s["pack"]["capacity_mah"] == 2200
+    assert s["pack"]["land_mark_mah"] == 3640 and s["pack"]["capacity_mah"] == 5200
     assert s["mode"] == "ALT_HOLD" and s["gps_healthy"] is False
 
 

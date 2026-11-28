@@ -43,11 +43,11 @@ DEFAULT_PARAMS: Dict[str, float] = {
     "THR_DZ": 100, "PILOT_SPEED_UP": 250, "PILOT_SPEED_DN": 0,  # cm/s; DN 0 = use UP
     "LAND_SPEED": 35,  # cm/s (LAND_SPD_MS on 4.7)
     "LAND_REPOSITION": 1, "DISARM_DELAY": 10,
-    # Battery: proposals for a 2200 mAh 6S pack (safety_params.yaml; names checked in Copter-4.7.3 source,
+    # Battery: proposals for the 5200 mAh 100C 6S pack (safety_params.yaml; names checked in Copter-4.7.3 source,
     # AP_BattMonitor_Params.cpp). Voltages are judged on the sag-compensated estimate (FS_VOLTSRC 1).
     "BATT_LOW_VOLT": 21.0, "BATT_CRT_VOLT": 20.4, "BATT_FS_LOW_ACT": 1, "BATT_FS_CRT_ACT": 1, "BATT_LOW_TIMER": 5,
-    "BATT_FS_VOLTSRC": 1, "BATT_CAPACITY": 2200, "BATT_LOW_MAH": 660, "BATT_CRT_MAH": 440,
-    "BATT_ARM_VOLT": 24.0, "BATT_ARM_MAH": 880,
+    "BATT_FS_VOLTSRC": 1, "BATT_CAPACITY": 5200, "BATT_LOW_MAH": 1300, "BATT_CRT_MAH": 780,
+    "BATT_ARM_VOLT": 24.0, "BATT_ARM_MAH": 1700,
     "FENCE_ENABLE": 1, "FENCE_TYPE": 1, "FENCE_ALT_MAX": 2.0, "FENCE_ACTION": 2,
     "RC5_OPTION": 0, "RC6_OPTION": 31, "RC7_OPTION": 46, "FLTMODE_CH": 5,
     "FLTMODE1": 0, "FLTMODE3": 2, "FLTMODE6": 9, "FS_EKF_ACTION": 1,
@@ -110,7 +110,7 @@ class FakeVehicle:
                  seed: int = 1, params: Optional[Dict[str, float]] = None, pilot: Optional[ScriptedPilot] = None,
                  battery_soc: float = 0.95, firmware: Tuple[int, int, int] = (4, 6, 2),
                  land_disarm_needs_min_throttle: bool = True, rc_failsafe_ignores_overrides: bool = False,
-                 r_internal: float = 0.06, mah_used: float = 0.0, honor_heartbeat_interval: bool = True) -> None:
+                 r_internal: float = 0.025, mah_used: float = 0.0, honor_heartbeat_interval: bool = True) -> None:
         self.t, self.clock = transport, clock
         self.mav = mavlink.MAVLink(_W(transport), srcSystem=1, srcComponent=1)
         self.rx = mavlink.MAVLink(None)
@@ -148,7 +148,7 @@ class FakeVehicle:
         self.capacity = float(self.params["BATT_CAPACITY"])
         self.soc = battery_soc
         self.mah_used = mah_used  # the FC's counter (it survives a pack swap while USB powers the FC: A29)
-        self.r_internal = r_internal  # ohm, whole pack: ~10 mOhm/cell for a healthy small pack; tired: 0.12+
+        self.r_internal = r_internal  # ohm, whole pack: ~4 mOhm/cell for a healthy 100C 5200; tired/cold: 0.06-0.12
         self.amps = 0.5
         self.volts = self._ocv()
         self.batt_low_for = 0.0
@@ -562,7 +562,7 @@ class FakeVehicle:
         elif self.landed or self.pilot.kill:
             amps = 3.0
         else:
-            amps = 40.0 * (1.1 if self.vz > 0.1 else 1.0)
+            amps = 45.0 * (1.1 if self.vz > 0.1 else 1.0)  # hover estimate with the 5200 pack (~0.8 kg)
         self.amps = amps
         self.mah_used += amps * dt / 3.6
         self.soc -= amps * dt / 3.6 / self.capacity

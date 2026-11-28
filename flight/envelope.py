@@ -301,6 +301,11 @@ def check_vertical_speed(climb_mps: Optional[float], cfg: FlightConfig) -> Reaso
     return None
 
 
+def land_mark_mah(cfg: FlightConfig) -> float:
+    """mAh used from this pack at which to land (rounded so 70% of 5200 is exactly 3640)."""
+    return round(cfg.battery_capacity_mah * cfg.battery_land_used_fraction, 6)
+
+
 def _pack(t: Telemetry, pack: Optional[PackState]) -> PackState:
     return pack if pack is not None else PackState(used_mah=t.battery_used_mah)
 
@@ -308,7 +313,7 @@ def _pack(t: Telemetry, pack: Optional[PackState]) -> PackState:
 def check_pack(t: Telemetry, cfg: FlightConfig, pack: Optional[PackState] = None) -> Reason:
     """Preflight: is there room on this pack for one more hop (mAh and armed time)?"""
     p = _pack(t, pack)
-    mark = cfg.battery_capacity_mah * cfg.battery_land_used_fraction
+    mark = land_mark_mah(cfg)
     if p.used_mah is not None and p.used_mah + cfg.battery_hop_reserve_mah > mark:
         return (f"this pack has {p.used_mah:.0f} mAh used; a hop needs about {cfg.battery_hop_reserve_mah:.0f} mAh "
                 f"more and the land mark is {mark:.0f} mAh ({cfg.battery_land_used_fraction:.0%} of "
@@ -324,13 +329,13 @@ def check_battery_flight(t: Telemetry, cfg: FlightConfig, pack: Optional[PackSta
     p = _pack(t, pack)
     if t.battery_v is not None:
         v = per_cell(t.battery_v, cfg)
-        if v <= cfg.battery_floor_v_per_cell:
+        if t.battery_v <= cfg.battery_floor_v_per_cell * cfg.battery_cells + 1e-9:  # pack volts: no rounding at the floor
             return f"battery {v:.2f} V/cell at or below the hard floor {cfg.battery_floor_v_per_cell:g} V/cell"
         if v < cfg.battery_sag_v_per_cell and p.sag_for_s > cfg.battery_sag_hold_s:
             return (f"battery {v:.2f} V/cell under load, below {cfg.battery_sag_v_per_cell:g} V/cell for "
                     f"{p.sag_for_s:.1f} s (limit {cfg.battery_sag_hold_s:g} s)")
     if p.used_mah is not None:
-        limit = cfg.battery_capacity_mah * cfg.battery_land_used_fraction
+        limit = land_mark_mah(cfg)
         if p.used_mah >= limit:
             return (f"battery {p.used_mah:.0f} mAh used, at or past the land threshold {limit:.0f} mAh "
                     f"({cfg.battery_land_used_fraction:.0%} of {cfg.battery_capacity_mah:.0f} mAh)")

@@ -148,4 +148,4 @@ def test_new_pack_through_the_client(svc):
     assert r["ok"] and "resting" in r["message"]
     sim.run(0.2)
     s = client.status()
-    assert s["pack"]["used_mah"] == 0 and s["pack"]["land_mark_mah"] == 1430
+    assert s["pack"]["used_mah"] == 0 and s["pack"]["land_mark_mah"] == 3640

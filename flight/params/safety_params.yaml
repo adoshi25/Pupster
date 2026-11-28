@@ -70,18 +70,18 @@
   doc: https://ardupilot.org/copter/docs/ekf-inav-failsafe.html
   verify: Verify the name and values for the installed version. Verify the name for the installed version.
 - name: BATT_CAPACITY
-  value: 2200
-  reason: Pack capacity in mAh, 2200 assumed. CONFIRM ON THE BATTERY LABEL. Needed for the mAh failsafes.
+  value: 5200
+  reason: Pack capacity in mAh. 5200 mAh 100C 6S, confirmed by the student. Needed for the mAh failsafes.
   doc: https://ardupilot.org/copter/docs/failsafe-battery.html
   verify: Names checked in the Copter-4.7.3 source (AP_BattMonitor_Params.cpp); confirm on the installed version. Verify the name for the installed version.
 - name: BATT_FS_VOLTSRC
   value: 1
-  reason: Judge the voltage failsafes on the sag-compensated (resting estimate, V + I x R) voltage, so load sag on this small pack doesn't trip them. Needs a calibrated current sensor.
+  reason: Judge the voltage failsafes on the sag-compensated (resting estimate, V + I x R) voltage, so load sag doesn't trip them. Needs a calibrated current sensor.
   doc: https://ardupilot.org/copter/docs/failsafe-battery.html
   verify: Names checked in the Copter-4.7.3 source (AP_BattMonitor_Params.cpp); confirm on the installed version. Verify the name for the installed version.
 - name: BATT_LOW_VOLT
   value: 21.0
-  reason: 3.5 V/cell resting estimate on 6S. Backs up the supervisor (which lands on 65% used, sustained 3.4 V/cell loaded, or a 3.2 V/cell floor).
+  reason: 3.5 V/cell resting estimate on 6S. Backs up the supervisor (which lands on 70% used, sustained 3.5 V/cell loaded, or a 3.3 V/cell floor).
   doc: https://ardupilot.org/copter/docs/failsafe-battery.html
   verify: Names checked in the Copter-4.7.3 source (AP_BattMonitor_Params.cpp); confirm on the installed version. Verify the name for the installed version.
 - name: BATT_CRT_VOLT
@@ -95,13 +95,13 @@
   doc: https://ardupilot.org/copter/docs/failsafe-battery.html
   verify: Names checked in the Copter-4.7.3 source (AP_BattMonitor_Params.cpp); confirm on the installed version. Verify the name for the installed version.
 - name: BATT_LOW_MAH
-  value: 660
-  reason: Low failsafe when less than 660 mAh (30%) remains, i.e. 70% used; the supervisor lands first at 65%.
+  value: 1300
+  reason: Low failsafe when less than 1300 mAh (25%) remains, i.e. 75% used; the supervisor lands first at 70%.
   doc: https://ardupilot.org/copter/docs/failsafe-battery.html
   verify: Names checked in the Copter-4.7.3 source (AP_BattMonitor_Params.cpp); confirm on the installed version. Verify the name for the installed version.
 - name: BATT_CRT_MAH
-  value: 440
-  reason: Critical failsafe at 440 mAh (20%) remaining. Must be below BATT_LOW_MAH.
+  value: 780
+  reason: Critical failsafe at 780 mAh (15%) remaining. Must be below BATT_LOW_MAH.
   doc: https://ardupilot.org/copter/docs/failsafe-battery.html
   verify: Names checked in the Copter-4.7.3 source (AP_BattMonitor_Params.cpp); confirm on the installed version. Verify the name for the installed version.
 - name: BATT_FS_LOW_ACT
@@ -120,8 +120,8 @@
   doc: https://ardupilot.org/copter/docs/failsafe-battery.html
   verify: Names checked in the Copter-4.7.3 source (AP_BattMonitor_Params.cpp); confirm on the installed version. Verify the name for the installed version.
 - name: BATT_ARM_MAH
-  value: 880
-  reason: Refuse to arm with under 880 mAh remaining by the FC's count. The counter resets only on reboot, so reboot the FC (unplug its USB) on every pack swap.
+  value: 1700
+  reason: Refuse to arm with under 1700 mAh remaining by the FC's count (the supervisor needs 1760, i.e. the 1560 left at the land mark plus a 200 mAh hop). The counter resets only on reboot, so reboot the FC (unplug its USB) on every pack swap.
   doc: https://ardupilot.org/copter/docs/failsafe-battery.html
   verify: Names checked in the Copter-4.7.3 source (AP_BattMonitor_Params.cpp); confirm on the installed version. Verify the name for the installed version.
 - name: FENCE_ENABLE

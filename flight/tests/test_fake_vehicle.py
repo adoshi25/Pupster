@@ -208,12 +208,12 @@ def test_sag_compensated_voltage_ignores_load_sag():
 
 
 def test_capacity_failsafe_is_immediate():
-    sim = Sim(pilot=ScriptedPilot(authority=True), mah_used=1500.0,  # 700 mAh left, BATT_LOW_MAH 660
+    sim = Sim(pilot=ScriptedPilot(authority=True), mah_used=3800.0,  # 1400 mAh left, BATT_LOW_MAH 1300
               params={"BATT_ARM_MAH": 0})  # starts below the arming capacity on purpose
     arm(sim)
     gcs(sim, 1.0, throttle=1660)
     assert not sim.vehicle.battery_failsafe
-    sim.vehicle.mah_used = 1545.0  # 655 left
+    sim.vehicle.mah_used = 3905.0  # 1295 left
     gcs(sim, 0.1, throttle=1660)
     assert sim.vehicle.battery_failsafe and sim.vehicle.battery_failsafe_level == "low"
     assert sim.vehicle.mode == MODE_LAND
@@ -221,7 +221,7 @@ def test_capacity_failsafe_is_immediate():
 
 def test_lipo_curve_and_current_reported():
     sim = Sim(battery_soc=1.0)
-    assert sim.vehicle.volts == pytest.approx(25.2 - 0.5 * 0.06, abs=0.05)
+    assert sim.vehicle.volts == pytest.approx(25.2 - 0.5 * 0.025, abs=0.05)
     sim.run(1.0)
     t = sim.link.telemetry()
     assert t.battery_current_a == pytest.approx(0.5, abs=0.01)
@@ -229,7 +229,7 @@ def test_lipo_curve_and_current_reported():
 
 @pytest.mark.parametrize("kw, words", [
     ({"battery_soc": 0.5}, "minimum arming voltage"),       # 3.84 V/cell resting < BATT_ARM_VOLT 24.0
-    ({"mah_used": 1400.0}, "minimum arming capacity"),      # 800 left < BATT_ARM_MAH 880
+    ({"mah_used": 3600.0}, "minimum arming capacity"),      # 1600 left < BATT_ARM_MAH 1700
 ])
 def test_arming_refused_on_a_tired_pack(kw, words):
     sim = Sim(pilot=ScriptedPilot(authority=True), **kw)
