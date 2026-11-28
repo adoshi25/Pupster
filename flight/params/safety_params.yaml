@@ -43,7 +43,7 @@
   value: 2
   reason: Mode switch middle = AltHold (the hop mode).
   doc: https://ardupilot.org/copter/docs/flight-modes.html
-  verify: Which FLTMODEn the middle position lands on depends on the switch PWM. Verify on the bench.
+  verify: Which FLTMODEn the middle position lands on depends on the switch PWM. Verify on the bench. Verify the name for the installed version.
 - name: FLTMODE6
   value: 9
   reason: Mode switch high = Land.
@@ -53,7 +53,7 @@
   value: 5
   reason: GCS failsafe always lands when the supervisor's heartbeats stop.
   doc: https://ardupilot.org/copter/docs/gcs-failsafe.html
-  verify: Verify the name and the value list for the installed version.
+  verify: Verify the name and the value list for the installed version. Verify the name for the installed version.
 - name: FS_GCS_TIMEOUT
   value: 2
   reason: Land 2 s after the last heartbeat (default 5 s; minimum 2 s).
@@ -68,7 +68,7 @@
   value: 1
   reason: EKF failsafe lands.
   doc: https://ardupilot.org/copter/docs/ekf-inav-failsafe.html
-  verify: Verify the name and values for the installed version.
+  verify: Verify the name and values for the installed version. Verify the name for the installed version.
 - name: BATT_LOW_VOLT
   value: 21.0
   reason: 3.5 V/cell on 6S. Low-battery failsafe backs up the supervisor's own threshold.
@@ -93,7 +93,7 @@
   value: 1
   reason: Fence on.
   doc: https://ardupilot.org/copter/docs/common-ac2_simple_geofence.html
-  verify: Whether the altitude fence works without GPS is unsettled (ASSUMPTIONS A20). Test in SITL.
+  verify: Whether the altitude fence works without GPS is unsettled (ASSUMPTIONS A20). Test in SITL. Verify the name for the installed version.
 - name: FENCE_TYPE
   value: 1
   reason: Altitude ceiling only (bit 0), since there may be no GPS.
@@ -108,7 +108,7 @@
   value: 2
   reason: Fence breach = always Land.
   doc: https://ardupilot.org/copter/docs/common-ac2_simple_geofence.html
-  verify: Verify the value list for the installed version.
+  verify: Verify the value list for the installed version. Verify the name for the installed version.
 - name: THR_DZ
   value: 100
   reason: The AltHold deadzone the hop logic assumes (config thr_dz_pwm).
@@ -137,7 +137,7 @@
   value: 2000
   reason: Lean angle limited to 20 degrees (centidegrees). The supervisor lands at 30.
   doc: https://ardupilot.org/copter/docs/parameters.html
-  verify: Verify the name and units for the installed version.
+  verify: Verify the name and units for the installed version. Verify the name for the installed version.
 - name: ARMING_CHECK
   alt_name: ARMING_SKIPCHK
   value: 1
@@ -169,5 +169,5 @@
   value: 0
   reason: Advanced Failsafe off, so flight termination is impossible unless the team decides otherwise in writing.
   doc: https://ardupilot.org/copter/docs/advanced-failsafe-configuration.html
-  verify: The parameter may not exist if AFS isn't compiled into the F405 build. Then it's simply absent.
+  verify: The parameter may not exist if AFS isn't compiled into the F405 build. Then it's simply absent. Verify the name for the installed version.
   optional: true
