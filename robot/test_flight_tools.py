@@ -190,8 +190,75 @@ async def flight_tools() -> None:
     flight.set_flight_client(None)
 
 
+async def interlock() -> None:
+    """robot_api.py interlocks (robot_api_interlock.patch): only with that patch applied."""
+    if not hasattr(T.robot_api, "FLIGHT_INTERLOCK"):
+        print("robot interlock: robot_api_interlock.patch not applied, skipped")
+        return
+    print("Robot interlocks while the drone is armed (robot_api_interlock.patch)")
+    check = T.check
+    rig = ready_rig()
+    try:
+        fake = FakeFlight()
+        flight.set_flight_client(fake)
+        check("the interlock is installed", isinstance(T.robot_api.FLIGHT_INTERLOCK, flight.FlightInterlock))
+        res = await rig.ts.switch_to(T.LOCOMOTION_CONTROLLER)
+        check("not flying: the legs switch as usual", res.ok, f"got {res}")
+        await rig.ts.switch_to(flight.FLIGHT_POSE_CONTROLLER)
+
+        fake.state.update(state="HOLD", armed=True)
+        res = await rig.ts.switch_to(T.LOCOMOTION_CONTROLLER)
+        check("armed: switch_to refuses any controller but the flight pose", not res.ok and "armed" in res.message,
+              f"got {res}")
+        res = await rig.ts.switch_to(None)
+        check("... including relaxing the legs", not res.ok, f"got {res}")
+        res = await rig.ts.switch_to(flight.FLIGHT_POSE_CONTROLLER)
+        check("... but the flight pose controller is allowed", res.ok, f"got {res}")
+        res = await rig.call("stand_up")
+        check("armed: motion tools are refused before anything is queued",
+              not res.ok and "not queued" in res.message and rig.ts.commands.empty(), f"got {res}")
+        res = await tools.call(rig.ts, "move", {"distance": 1.0}) if "move" in tools.TOOLS else res
+        check("... move too", not res.ok, f"got {res}")
+
+        n = len(fake.calls)
+        res = await tools.call(rig.ts, "stop", {})
+        check("armed: stop asks the drone to land", ("land",) in fake.calls[n:] and "land" in res.message,
+              f"got {res}, calls {fake.calls[n:]}")
+        n = len(fake.calls)
+        rig.robot.send("/emergency_stop", T._DataMsg())
+        await rig.settle()
+        check("armed: the gamepad e-stop lands too", ("land",) in fake.calls[n:], f"calls {fake.calls[n:]}")
+        check("... and doesn't relax the legs in the air", flight.FLIGHT_POSE_CONTROLLER in rig.robot.active(),
+              f"active {sorted(rig.robot.active())}")
+        rig.clock.now += 3.0  # past the gamepad e-stop's 2 s window
+        rig.robot.send("/rosout", T._Msg(name=flight.FLIGHT_POSE_CONTROLLER, msg=T.robot_api.ESTOP_LOG))
+        await rig.settle()
+        check("armed: a tilt e-stop doesn't relax the legs (airborne tilt is the supervisor's job)",
+              rig.ts.fallen is None and flight.FLIGHT_POSE_CONTROLLER in rig.robot.active(),
+              f"fallen {rig.ts.fallen}, active {sorted(rig.robot.active())}")
+
+        fake.state.update(state="WAIT_AUTHORITY", armed=False)
+        res = await rig.call("stand_up")
+        check("a hop waiting for the pilot also blocks leg motion", not res.ok, f"got {res}")
+
+        fake.up = False
+        fake.state_file = "/nonexistent/service.json"
+        res = await rig.call("stand_up")
+        check("no flight service running: the legs work normally", res.ok, f"got {res}")
+
+        fake.up = True
+        fake.state.update(state="LANDED", armed=False)
+        res = await rig.ts.switch_to(T.LOCOMOTION_CONTROLLER)
+        check("after landing and disarming: normal again", res.ok, f"got {res}")
+    finally:
+        rig.close()
+        flight.set_flight_client(None)
+
+
 def main() -> None:
     asyncio.run(flight_tools())
+    print()
+    asyncio.run(interlock())
     print()
     if T.FAIL:
         print(f"{T.FAIL} check(s) failed, {T.PASS} passed.")

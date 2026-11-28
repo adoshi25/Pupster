@@ -222,3 +222,39 @@ async def hop_tool(robot: Robot, height: str, hold_seconds: float) -> Result:
 )
 async def land_tool(robot: Robot) -> Result:
     return await land(robot)
+
+
+# ============================================================ robot interlock (robot_api_interlock.patch, TA review)
+class FlightInterlock:
+    """What robot/robot_api.py asks before moving the legs: is a hop under way? And: land.
+
+    "Under way" = armed, or a hop waiting for the pilot / arming / flying / landing, or
+    the pilot flying it (PASSIVE). If the service's file exists but it doesn't answer,
+    assume it is flying (fail safe). No flight code or no service running: not flying.
+    """
+
+    def armed(self) -> bool:
+        client = flight_client()
+        if client is None:
+            return False
+        try:
+            s = client.status()
+        except (RuntimeError, OSError, ValueError):
+            state_file = getattr(client, "state_file", None)
+            return state_file is None or Path(state_file).exists()
+        return bool(s.get("armed")) or s.get("state") in FLIGHT_STATES | {"PASSIVE"}
+
+    def land(self) -> str:
+        client = flight_client()
+        if client is None:
+            return "no flight code installed"
+        try:
+            return str(client.land().get("message"))
+        except (RuntimeError, OSError, ValueError) as e:
+            return f"flight service not answering ({e}); the safety pilot must land it"
+
+
+import robot_api as _robot_api  # noqa: E402
+
+if hasattr(_robot_api, "FLIGHT_INTERLOCK"):  # only with the interlock patch applied
+    _robot_api.FLIGHT_INTERLOCK = FlightInterlock()

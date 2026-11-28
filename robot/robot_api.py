@@ -97,7 +97,25 @@ LEG_CONTROLLERS = {
     "neural_controller_default_alt",
     "neural_controller_three_legged",
     "neural_controller_student",
+    "flight_pose_controller",  # Flying Pupper (TA review): see FLIGHT_INTERLOCK below
 }
+
+# ---- Flying Pupper (final project, TA review) -------------------------------------
+# While the drone is armed, only the flight pose controller may hold the legs, no new
+# motion is queued, and stopping means landing (DESIGN.md §8). lab/part7_flight.py sets
+# FLIGHT_INTERLOCK to an object with armed() -> bool and land() -> str.
+FLIGHT_POSE_CONTROLLER = "flight_pose_controller"
+FLIGHT_INTERLOCK = None
+FLYING_MESSAGE = "the drone is armed: Pupper must hold its flight pose; ask the drone to land first"
+
+
+def flight_armed() -> bool:
+    return FLIGHT_INTERLOCK is not None and FLIGHT_INTERLOCK.armed()
+
+
+def flight_land() -> str:
+    """Ask the flight supervisor to land, if the drone is armed. '' when not flying."""
+    return FLIGHT_INTERLOCK.land() if flight_armed() else ""
 
 LLM_CMD_RATE = 20.0  # Hz; cmd_vel_mux drops a source that is quiet for 500 ms
 
@@ -284,6 +302,9 @@ class Robot:
         asyncio.run_coroutine_threadsafe(self._on_fall(name), self.loop)
 
     async def _on_fall(self, controller: str) -> None:
+        if flight_armed():  # airborne tilt is the flight supervisor's job: don't relax the legs
+            log.warning("tilt e-stop in %s while the drone is armed: ignored (the supervisor handles tilt)", controller)
+            return
         if self.fallen:
             return
         self.fallen = controller
@@ -345,6 +366,8 @@ class Robot:
         takes the legs, waiting until the locomotion policy is ready to walk, and
         keeping robot.state_now up to date.
         """
+        if controller != FLIGHT_POSE_CONTROLLER and flight_armed():
+            return Result(False, f"refused: {FLYING_MESSAGE}")
         activate = [controller] if controller else []
         deactivate = sorted(self.leg_controllers - set(activate))
         states = await self.controller_states()
@@ -519,6 +542,8 @@ class Robot:
         """
         if self.stopped_during_call():
             return Result(False, f"{name} not queued: a stop came in while this request was being handled")
+        if flight_armed():
+            return Result(False, f"{name} not queued: {FLYING_MESSAGE}")
         if then is not UNCHANGED:
             self.state_after_queue = then
         now = time.monotonic()
@@ -636,6 +661,9 @@ class Robot:
 
     async def emergency_stop(self) -> Result:
         """Gamepad e-stop: cancel everything and relax every leg controller."""
+        if flight_armed():  # never relax the legs in the air: land instead, legs keep the flight pose
+            res = await self.immediate_stop()
+            return Result(True, f"e-stop while flying: legs kept in flight pose; {res.message}")
         await self.immediate_stop()
         self.state_now = self.state_after_queue = MOTORS_IDLE  # no exit clip: the motors just relax
         states = await self.controller_states()
@@ -659,6 +687,9 @@ class Robot:
         e-stop. A trick that finished and only holds its pose is left as it is.
         """
         self.stops += 1  # requests still being handled won't queue anything now
+        landing = flight_land()  # Flying Pupper: if the drone is armed, stop means land
+        if landing:
+            log.warning("stop while the drone is armed: %s", landing)
         self.send_speed(0, 0, 0)  # stand still first, before anything that waits
         running = self.current is not None and not self.current.done()
         cleared = await self.clear_queue()
@@ -667,6 +698,8 @@ class Robot:
         self.state_after_queue = self.state_now  # nothing else is coming
         await self.stop_following()
         self.send_speed(0, 0, 0)
+        if landing:
+            return Result(True, f"stopped; drone: {landing}; {cleared.message}")
         if not (relax_playing_trick and running):
             return Result(True, f"stopped; {cleared.message}")
         await asyncio.sleep(0.1)  # a job cancelled while switching to a trick may still finish the switch
