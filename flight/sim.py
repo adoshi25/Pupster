@@ -12,7 +12,7 @@ from .clock import SimClock
 from .config import DEFAULT, FlightConfig
 from .fake_vehicle import FakeVehicle, ScriptedPilot
 from .link import MavLink
-from .transport import InProcessTransport
+from .transport import InProcessTransport, UdpTransport
 
 
 class Sim:
@@ -20,10 +20,14 @@ class Sim:
 
     def __init__(self, cfg: FlightConfig = DEFAULT, *, dt: float = 0.02, gps: bool = False,
                  wind_mps: Tuple[float, float] = (0.0, 0.0), pilot: Optional[ScriptedPilot] = None, seed: int = 1,
-                 **vehicle_kw) -> None:
+                 udp: bool = False, **vehicle_kw) -> None:
         self.cfg, self.dt = cfg, dt
         self.clock = SimClock()
-        self.link_end, self.vehicle_end = InProcessTransport.pair()
+        if udp:  # real sockets on 127.0.0.1, still simulated time
+            self.vehicle_end = UdpTransport(0)
+            self.link_end = UdpTransport(0, ("127.0.0.1", self.vehicle_end.port))
+        else:
+            self.link_end, self.vehicle_end = InProcessTransport.pair()
         self.vehicle = FakeVehicle(self.vehicle_end, self.clock, gps=gps, wind_mps=wind_mps, pilot=pilot, seed=seed,
                                    **vehicle_kw)
         self.link = MavLink(self.link_end, cfg, self.clock)
@@ -53,6 +57,10 @@ class Sim:
             if until is not None and until(self):
                 return True
         return until is None
+
+    def close(self) -> None:
+        for end in (self.link_end, self.vehicle_end):
+            end.close()
 
     def kill_supervisor(self) -> None:
         """The supervisor process dies: no more heartbeats, overrides or commands."""

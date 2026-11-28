@@ -47,6 +47,7 @@ DEFAULT_PARAMS: Dict[str, float] = {
     "BATT_CAPACITY": 4000, "BATT_LOW_MAH": 0,
     "FENCE_ENABLE": 1, "FENCE_TYPE": 1, "FENCE_ALT_MAX": 2.0, "FENCE_ACTION": 2,
     "RC5_OPTION": 0, "RC6_OPTION": 31, "RC7_OPTION": 46, "FLTMODE_CH": 5,
+    "FLTMODE1": 0, "FLTMODE3": 2, "FLTMODE6": 9, "FS_EKF_ACTION": 1,
     "ANGLE_MAX": 2000, "ARMING_CHECK": 1, "COMPASS_ENABLE": 0, "LOG_BITMASK": 176126,
     "FRAME_CLASS": 1, "FRAME_TYPE": 1, "MOT_PWM_TYPE": 6,
     "AFS_ENABLE": 0,
@@ -144,6 +145,8 @@ class FakeVehicle:
         self.mah_used = 0.0
         self.volts = self._ocv()
         self.batt_low_for = 0.0
+        self.r_internal = 0.05  # ohm, whole pack (a tired pack: raise it)
+        self.updraft_mps = 0.0  # extra vertical speed while airborne (a gust), set by tests
         # RC and failsafes
         self.overrides: Dict[int, Tuple[int, float]] = {}  # channel -> (pwm, time set)
         self.last_gcs_heartbeat: Optional[float] = None
@@ -460,7 +463,7 @@ class FakeVehicle:
             if self.landed and target <= 0:
                 target = 0.0
             self.vz += (target - self.vz) * min(1.0, dt / 0.3)
-        self.z += self.vz * dt
+        self.z += (self.vz + (self.updraft_mps if motors and not self.landed else 0.0)) * dt
         if self.z <= 0.0:
             if self.vz < -0.05 and not self.landed:
                 self.impact_speeds.append(-self.vz)
@@ -517,7 +520,7 @@ class FakeVehicle:
             amps = 40.0 * (1.1 if self.vz > 0.1 else 1.0)
         self.mah_used += amps * dt / 3.6
         self.soc -= amps * dt / 3.6 / self.capacity
-        self.volts = self._ocv() - amps * 0.05
+        self.volts = self._ocv() - amps * self.r_internal
 
     # ================================================================ MAVLink out
     def _due(self, name: str) -> bool:
