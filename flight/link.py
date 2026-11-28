@@ -299,7 +299,9 @@ class MavLink:
 
     def request_streams(self, streams: Optional[Dict[int, float]] = None) -> None:
         """Ask for the telemetry streams the checks need (MAV_CMD_SET_MESSAGE_INTERVAL)."""
-        for msg_id, hz in (streams or STREAMS).items():
+        wanted = dict(streams or STREAMS)
+        wanted.setdefault(mavlink.MAVLINK_MSG_ID_HEARTBEAT, self.cfg.heartbeat_request_hz)
+        for msg_id, hz in wanted.items():
             self.mav.command_long_send(self.cfg.target_system, self.cfg.target_component,
                                        mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0, msg_id, 1e6 / hz, 0, 0, 0, 0, 0)
 

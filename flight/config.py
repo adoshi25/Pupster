@@ -94,6 +94,8 @@ class FlightConfig:
 
     # ------------------------------------------------------------- in flight (§6)
     flight_telemetry_max_age_s: float = 0.3  # PROPOSAL: LAND if telemetry is older than 0.3 s (§6)
+    flight_heartbeat_max_age_s: float = 0.6  # PROPOSAL: heartbeat (mode, armed) limit in flight; the link asks for 4 Hz
+    heartbeat_request_hz: float = 4.0  # PROPOSAL: ask ArduPilot for 4 Hz heartbeats (default 1 Hz; ASSUMPTIONS A28)
     altitude_margin_m: float = 0.5  # PROPOSAL: LAND above target + 0.5 m (§6)
     test_ceiling_m: float = 1.5  # PROPOSAL: absolute test ceiling; the tether caps the height here too
     max_tilt_deg: float = 30.0  # PROPOSAL: LAND above 30 degrees of tilt (§6); ANGLE_MAX should be 15-20

@@ -199,9 +199,12 @@ def check_loop_timing(worst_period_s: Optional[float], cfg: FlightConfig) -> Rea
     return None
 
 
-def check_telemetry_fresh(t: Telemetry, max_age: float) -> Reason:
-    """Every stream the hop needs is younger than max_age."""
-    for name, age in (("heartbeat", t.heartbeat_age), ("attitude", t.attitude_age),
+def check_telemetry_fresh(t: Telemetry, max_age: float, heartbeat_max_age: Optional[float] = None) -> Reason:
+    """Every stream the hop needs is younger than max_age (the heartbeat: heartbeat_max_age)."""
+    r = _age("heartbeat", t.heartbeat_age, max_age if heartbeat_max_age is None else heartbeat_max_age)
+    if r:
+        return "telemetry stale: " + r
+    for name, age in (("attitude", t.attitude_age),
                       ("altitude", None if t.altitude is None else t.altitude.age_s),
                       ("battery", t.battery_age), ("RC channels", t.rc_age), ("EKF status", t.ekf_age)):
         r = _age(name, age, max_age)
@@ -324,7 +327,7 @@ def check_rc_flight(t: Telemetry, cfg: FlightConfig) -> Reason:
 def inflight_reasons(t: Telemetry, cfg: FlightConfig, *, target_m: float, takeoff_gps: Optional[tuple],
                      pupper: Optional[PupperReport], loop_period_s: Optional[float]) -> List[str]:
     """Every in-flight reason to LAND, in priority order. Empty list = keep going."""
-    stale = check_telemetry_fresh(t, cfg.flight_telemetry_max_age_s)
+    stale = check_telemetry_fresh(t, cfg.flight_telemetry_max_age_s, cfg.flight_heartbeat_max_age_s)
     if stale:
         return [stale]  # nothing else can be trusted
     checks: Iterable[Reason] = (

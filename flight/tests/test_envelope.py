@@ -48,8 +48,17 @@ def test_inflight_freshness_limit(age, ok):
         assert "0.3 s" in r and "attitude" in r
 
 
+@pytest.mark.parametrize("age, ok", [(0.5, True), (0.6, True), (0.61, False)])
+def test_inflight_heartbeat_limit(age, ok):
+    t = good(armed=True, altitude=alt(0.5), heartbeat_age=age)
+    r = E.inflight_reasons(t, CFG, target_m=0.5, takeoff_gps=None, pupper=None, loop_period_s=0.05)
+    assert (r == []) == ok
+    if not ok:
+        assert "0.6 s" in r[0]
+
+
 def test_inflight_stale_telemetry_short_circuits():
-    t = good(armed=True, altitude=alt(9.0), heartbeat_age=0.5)
+    t = good(armed=True, altitude=alt(9.0), heartbeat_age=0.7)
     reasons = E.inflight_reasons(t, CFG, target_m=0.5, takeoff_gps=None, pupper=None, loop_period_s=0.05)
     assert len(reasons) == 1 and "stale" in reasons[0]
 
