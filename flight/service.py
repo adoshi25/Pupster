@@ -309,6 +309,12 @@ def main(argv=None) -> None:
                      param_check=lambda live: compare(live, golden, safety))
     svc = FlightService(sup, link, DEFAULT, state_file=args.state_file, step_extra=step_extra).start()
     print(f"flight service on http://{svc.address[0]}:{svc.address[1]}  (token in {svc.state_file})")
+    import signal
+
+    def _terminate(signum, frame):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, _terminate)  # `kill` / stop.sh: shut down cleanly, remove the token file
     try:
         while True:
             time.sleep(1.0)
