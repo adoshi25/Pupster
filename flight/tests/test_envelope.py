@@ -1,0 +1,274 @@
+"""Every envelope check at, inside and outside its limit; reasons name the limit and number."""
+
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from flight import envelope as E
+from flight.config import MODE_LAND, MODE_STABILIZE
+from flight.telemetry import EKF_ATTITUDE, EKF_POS_VERT_ABS, EKF_UNINITIALIZED, EKF_VELOCITY_VERT, AltitudeReading, PupperReport
+
+from .helpers import CFG, NOW, PUPPER_OK, good, rc_with, with_gps
+
+ALT = "global_position_int.relative_alt"
+
+
+def alt(v, age=0.05):
+    return AltitudeReading(v, ALT, age)
+
+
+# ------------------------------------------------------------------ a fully healthy snapshot
+def test_good_snapshot_passes_every_preflight_check():
+    reasons = E.preflight_reasons(good(), CFG, param_differences=[], ground_altitudes=[0.0, 0.05],
+                                  pupper=PUPPER_OK, worst_loop_period_s=0.05)
+    assert reasons == []
+
+
+def test_good_snapshot_passes_every_inflight_check():
+    t = good(armed=True, altitude=alt(0.5))
+    assert E.inflight_reasons(t, CFG, target_m=0.5, takeoff_gps=None, pupper=PUPPER_OK, loop_period_s=0.05) == []
+
+
+# ------------------------------------------------------------------ ages
+@pytest.mark.parametrize("age, ok", [(0.5, True), (1.0, True), (1.01, False), (None, False)])
+def test_heartbeat_age(age, ok):
+    r = E.check_heartbeat(good(heartbeat_age=age), CFG)
+    assert (r is None) == ok
+    if not ok:
+        assert "1 s" in r
+
+
+@pytest.mark.parametrize("age, ok", [(0.1, True), (0.3, True), (0.31, False)])
+def test_inflight_freshness_limit(age, ok):
+    r = E.check_telemetry_fresh(good(attitude_age=age), CFG.flight_telemetry_max_age_s)
+    assert (r is None) == ok
+    if not ok:
+        assert "0.3 s" in r and "attitude" in r
+
+
+def test_inflight_stale_telemetry_short_circuits():
+    t = good(armed=True, altitude=alt(9.0), heartbeat_age=0.5)
+    reasons = E.inflight_reasons(t, CFG, target_m=0.5, takeoff_gps=None, pupper=None, loop_period_s=0.05)
+    assert len(reasons) == 1 and "stale" in reasons[0]
+
+
+# ------------------------------------------------------------------ identity
+def test_vehicle_and_firmware():
+    assert E.check_vehicle(good(), CFG) is None
+    assert "expected 2" in E.check_vehicle(good(vehicle_type=1), CFG)
+    assert "expected 3" in E.check_vehicle(good(autopilot=12), CFG)
+    assert E.check_firmware(good(firmware=(4, 6, 0)), CFG) is None
+    assert "4.6" in E.check_firmware(good(firmware=(4, 5, 7)), CFG)
+    assert "unknown" in E.check_firmware(good(firmware=None), CFG)
+
+
+def test_params():
+    assert E.check_params([]) is None
+    assert "not checked" in E.check_params(None)
+    r = E.check_params(["A: 1 (golden 2)", "B", "C", "D"])
+    assert "4 safety parameter" in r and "1 more" in r
+
+
+# ------------------------------------------------------------------ EKF / baro / ground altitude
+def test_ekf():
+    assert E.check_ekf(good(), CFG, 1.0) is None
+    r = E.check_ekf(good(ekf_flags=EKF_ATTITUDE | EKF_VELOCITY_VERT), CFG, 1.0)
+    assert "vertical position" in r
+    r = E.check_ekf(good(ekf_flags=EKF_ATTITUDE | EKF_VELOCITY_VERT | EKF_POS_VERT_ABS | EKF_UNINITIALIZED), CFG, 1.0)
+    assert "never been healthy" in r
+    assert "1 s" in E.check_ekf(good(ekf_age=1.5), CFG, 1.0)
+
+
+@pytest.mark.parametrize("spread, ok", [(0.1, True), (0.3, True), (0.31, False)])
+def test_baro_steady(spread, ok):
+    r = E.check_baro(good(), CFG, [0.0, spread])
+    assert (r is None) == ok
+    if not ok:
+        assert "0.3 m" in r and "0.31" in r
+
+
+def test_baro_health_and_samples():
+    assert "unhealthy" in E.check_baro(good(baro_healthy=False), CFG, [0, 0])
+    assert "unknown" in E.check_baro(good(baro_healthy=None), CFG, [0, 0])
+    assert "not enough" in E.check_baro(good(), CFG, [0.0])
+
+
+@pytest.mark.parametrize("a, ok", [(0.0, True), (0.5, True), (-0.5, True), (0.51, False), (-0.6, False)])
+def test_ground_altitude(a, ok):
+    r = E.check_ground_altitude(good(altitude=alt(a)), CFG)
+    assert (r is None) == ok
+    if not ok:
+        assert "0.5 m" in r
+
+
+# ------------------------------------------------------------------ battery
+@pytest.mark.parametrize("volts, ok", [(25.0, True), (23.4, True), (23.39, False)])
+def test_battery_rest(volts, ok):  # 3.9 V/cell x 6 = 23.4 V
+    r = E.check_battery_rest(good(battery_v=volts), CFG)
+    assert (r is None) == ok
+    if not ok:
+        assert "3.9 V/cell" in r and "23.4 V" in r
+
+
+@pytest.mark.parametrize("volts, ok", [(22.0, True), (21.01, True), (21.0, False), (20.0, False)])
+def test_battery_flight_voltage(volts, ok):  # 3.5 V/cell x 6 = 21.0 V; "at the threshold" lands
+    r = E.check_battery_flight(good(battery_v=volts), CFG)
+    assert (r is None) == ok
+    if not ok:
+        assert "3.5 V/cell" in r
+
+
+@pytest.mark.parametrize("used, ok", [(1000, True), (2799, True), (2800, False)])
+def test_battery_flight_mah(used, ok):  # 70% of 4000 mAh
+    r = E.check_battery_flight(good(battery_used_mah=used), CFG)
+    assert (r is None) == ok
+    if not ok:
+        assert "2800 mAh" in r and "4000 mAh" in r
+
+
+# ------------------------------------------------------------------ RC, switches, mode
+def test_rc_link():
+    assert E.check_rc_link(good(), CFG) is None
+    assert "0.5 s" in E.check_rc_link(good(rc_age=0.6), CFG)
+    assert "unhealthy" in E.check_rc_link(good(rc_receiver_healthy=False), CFG)
+    assert "needs 7" in E.check_rc_link(good(rc_channels=(1500,) * 6), CFG)
+
+
+@pytest.mark.parametrize("pwm, ok", [(1000, True), (1199, True), (1200, False), (1500, False), (2000, False)])
+def test_kill_switch(pwm, ok):
+    r = E.check_kill_switch(good(rc_channels=rc_with(6, pwm)), CFG)
+    assert (r is None) == ok
+    if not ok:
+        assert "channel 6" in r
+
+
+@pytest.mark.parametrize("pwm, expect", [(1801, True), (1800, None), (1500, None), (1199, False)])
+def test_authority_switch_positions(pwm, expect):
+    on = E.authority_on(good(rc_channels=rc_with(7, pwm)), CFG)
+    # 1800 and 1500 are "middle": not high, so not on
+    assert on == (expect if expect is not None else False)
+
+
+def test_mode_and_disarmed():
+    assert E.check_mode_althold(good(), CFG) is None
+    assert "STABILIZE" in E.check_mode_althold(good(mode=MODE_STABILIZE), CFG)
+    assert "already armed" in E.check_disarmed(good(armed=True), CFG)
+
+
+# ------------------------------------------------------------------ Pupper and loop
+def test_pupper_report():
+    assert E.check_pupper(PUPPER_OK, NOW, CFG) is None
+    assert "no readiness" in E.check_pupper(None, NOW, CFG)
+    assert "2 s" in E.check_pupper(PupperReport(True, "", NOW - 2.5), NOW, CFG)
+    assert E.check_pupper(PupperReport(True, "", NOW - 2.0), NOW, CFG) is None
+    assert "not ready: legs relaxed" in E.check_pupper(PupperReport(False, "legs relaxed", NOW), NOW, CFG)
+    assert E.check_pupper(None, NOW, CFG.with_(require_pupper_report=False)) is None
+
+
+def test_pupper_in_flight_only_faults_land():
+    assert E.check_pupper_flight(None) is None  # the robot server may crash: keep going
+    assert "Pupper fault: ears on" in E.check_pupper_flight(PupperReport(False, "ears on", 0.0))
+
+
+@pytest.mark.parametrize("period, ok", [(0.05, True), (0.15, True), (0.151, False)])
+def test_loop_timing(period, ok):
+    r = E.check_loop_timing(period, CFG)
+    assert (r is None) == ok
+    if not ok:
+        assert "0.15 s" in r
+
+
+# ------------------------------------------------------------------ altitude in flight
+@pytest.mark.parametrize("a, ok", [(0.5, True), (1.0, True), (1.01, False)])
+def test_altitude_above_target(a, ok):
+    r = E.check_altitude_limits(a, 0.5, CFG)
+    assert (r is None) == ok
+    if not ok:
+        assert "0.5 m" in r and "limit 1 m" in r
+
+
+@pytest.mark.parametrize("a, ok", [(1.5, True), (1.51, False)])
+def test_altitude_ceiling(a, ok):
+    r = E.check_altitude_limits(a, 5.0, CFG)  # a target high enough that only the ceiling matters
+    assert (r is None) == ok
+    if not ok:
+        assert "ceiling 1.5 m" in r
+
+
+def test_altitude_plausible():
+    assert E.check_altitude_plausible(good(altitude=alt(0.4)), CFG) is None
+    assert "-0.5 m" in E.check_altitude_plausible(good(altitude=alt(-0.6)), CFG)
+    t = good(altitude=alt(0.5), altitude_others=(AltitudeReading(1.4, "scaled_pressure", 0.1),))
+    assert E.check_altitude_plausible(t, CFG) is None
+    t = good(altitude=alt(0.5), altitude_others=(AltitudeReading(1.6, "scaled_pressure", 0.1),))
+    assert "disagree" in E.check_altitude_plausible(t, CFG) and "1 m" in E.check_altitude_plausible(t, CFG)
+
+
+# ------------------------------------------------------------------ tilt and vertical speed
+@pytest.mark.parametrize("deg, ok", [(10, True), (29.9, True), (30.5, False)])
+def test_tilt(deg, ok):
+    r = E.check_tilt(good(roll_rad=math.radians(deg)), CFG)
+    assert (r is None) == ok
+    if not ok:
+        assert "30 degrees" in r
+
+
+@pytest.mark.parametrize("v, ok", [(0.3, True), (1.0, True), (1.01, False), (-2.0, True), (-2.01, False)])
+def test_vertical_speed(v, ok):
+    r = E.check_vertical_speed(v, CFG)
+    assert (r is None) == ok
+    if not ok:
+        assert ("1 m/s" in r) or ("2 m/s" in r)
+
+
+# ------------------------------------------------------------------ GPS: only when healthy
+def test_gps_health_rules():
+    t = good()
+    assert not E.gps_healthy(t, CFG)  # no GPS at all
+    assert E.gps_healthy(with_gps(t), CFG)
+    assert not E.gps_healthy(with_gps(t, sats=7), CFG)
+    assert E.gps_healthy(with_gps(t, sats=8), CFG)
+    assert not E.gps_healthy(with_gps(t, fix=2), CFG)
+    assert not E.gps_healthy(with_gps(t, hdop=2.1), CFG)
+    assert not E.gps_healthy(with_gps(t, age=1.5), CFG)
+
+
+def test_gps_drift_only_with_healthy_gps():
+    home = (37.4275, -122.1697)
+    north_2m = home[0] + 2.0 / 111_195
+    north_4m = home[0] + 4.0 / 111_195
+    assert E.check_gps_drift(with_gps(good(), lat=north_2m), home, CFG) is None
+    r = E.check_gps_drift(with_gps(good(), lat=north_4m), home, CFG)
+    assert r and "3 m" in r and "4.0 m" in r
+    # unhealthy GPS (7 satellites): no drift check at all, even far away
+    assert E.check_gps_drift(with_gps(good(), lat=north_4m, sats=7), home, CFG) is None
+    # no GPS, no takeoff point: nothing
+    assert E.check_gps_drift(good(), None, CFG) is None
+
+
+# ------------------------------------------------------------------ RC in flight
+def test_rc_flight():
+    assert E.check_rc_flight(good(), CFG) is None
+    assert "lost" in E.check_rc_flight(good(rc_receiver_healthy=False), CFG)
+    assert "0.5 s" in E.check_rc_flight(good(rc_age=0.8), CFG)
+
+
+# ------------------------------------------------------------------ pilot takeover
+def test_passive_reason():
+    allowed = (2,)
+    assert E.passive_reason(good(), CFG, allowed) is None
+    assert "authority off" in E.passive_reason(good(rc_channels=rc_with(7, 1000)), CFG, allowed)
+    assert "STABILIZE" in E.passive_reason(good(mode=MODE_STABILIZE), CFG, allowed)
+    assert E.passive_reason(good(mode=MODE_LAND), CFG, (2, 9)) is None
+
+
+# ------------------------------------------------------------------ the request
+@pytest.mark.parametrize("h, hold, ok", [(0.5, 3, True), (0.5, 0, True), (0.5, 5, True), (0.5, 5.1, False),
+                                         (0.5, -1, False), (1.0, 3, False), (0.4, 3, False)])
+def test_hop_request(h, hold, ok):
+    r = E.check_hop_request(h, hold, CFG)
+    assert (r is None) == ok
+    if not ok:
+        assert "0.5" in r or "5 s" in r
