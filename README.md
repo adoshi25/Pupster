@@ -39,7 +39,19 @@ HOLD → PASSIVE: from then on the supervisor sends nothing but heartbeats, and 
 .venv/bin/python -m flight.service --fake    # supervisor + fake vehicle, API on 127.0.0.1 (token in run/service.json)
 ```
 `FlightClient()` (in `flight/service.py`) reads `run/service.json` and calls `status()`, `hop(h, hold)`,
-`land()`, `report_pupper(ok, reason)`. The Gemini tools in `gemini_pupper_work/lab/part7_flight.py` use it.
+`land()`, `report_pupper(ok, reason)`, and, for a person at the drone, `new_pack()` after fitting a fresh
+pack (it resets the per-pack mAh and armed-time count). The Gemini tools in
+`gemini_pupper_work/lab/part7_flight.py` use it.
+
+Hardware (only with the student's OK right then; CONTEXT.md rule 2). Name the port; nothing scans for one.
+Each command prints its checklist before opening the port:
+```sh
+.venv/bin/python -m flight.hw.inventory --port /dev/ttyACM0 --props-off-battery-unplugged     # read-only inventory
+.venv/bin/python -m flight.service --serial /dev/ttyACM0 --props-off-battery-unplugged        # bench: props off, no battery
+.venv/bin/python -m flight.service --serial /dev/ttyACM0 --supervised-flight-test             # only during a supervised flight test
+.venv/bin/python -m flight.service --udp 14550                                                # ArduPilot SITL on localhost
+```
+`--serial` without one of the two flags is refused, and so is `SerialTransport(...)` without `hardware=`.
 
 ## Layout
 | File | What |
@@ -54,7 +66,8 @@ HOLD → PASSIVE: from then on the supervisor sends nothing but heartbeats, and 
 | `flight/fake_vehicle.py` | the ArduCopter stand-in (tests only) |
 | `flight/sim.py`, `flight/scenarios.py` | simulated-time wiring and the end-to-end scenarios |
 | `flight/params/` | `safety_params.yaml`, `check.py` (golden-file comparison, .param/.parm parsing) |
-| `flight/hw/inventory.py` | read-only firmware/sensor inventory for later (never run tonight) |
+| `flight/hw/inventory.py` | read-only firmware/sensor inventory (never run against hardware by Claude) |
+| `flight/hw/serial_transport.py` | USB serial transport; refuses without an explicit hardware mode, prints the checklist |
 | `integration/` | patches against the course repo, for TA review |
 | `RESULTS.md` | end-to-end results table |
 

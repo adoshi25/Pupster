@@ -304,11 +304,13 @@ def main(argv=None) -> int:
         print("refused: pass --props-off-battery-unplugged once the props are OFF and the drone battery is unplugged")
         return 2
     try:
-        import serial  # pyserial, installed only when this is first used on the real board
+        import serial  # noqa: F401  (pyserial)
     except ImportError:
         print("pyserial is not installed: .venv/bin/pip install pyserial")
         return 2
-    with serial.Serial(args.port, args.baud, timeout=0.05) as port:
+    from .serial_transport import BENCH, open_serial
+
+    with open_serial(args.port, args.baud, hardware=BENCH, timeout=0.05) as port:
         log: List[str] = []
         inv = take_inventory(port, log=log)
     print(inv.text())

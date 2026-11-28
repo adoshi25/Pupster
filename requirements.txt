@@ -2,3 +2,4 @@
 pymavlink>=2.4.40
 pytest>=7
 pyyaml>=6
+pyserial>=3.5  # flight/hw only; tests use loop:// and fakes

@@ -1,9 +1,9 @@
 """Byte transports for MAVLink: in-process (tests) and UDP on localhost only.
 
 The real link and the fake vehicle both speak through this interface, so the
-same code runs in deterministic tests and over a real socket. A serial
-transport for the flight controller belongs in `flight.hw` and isn't written yet
-(the first hardware step is the read-only inventory tool).
+same code runs in deterministic tests and over a real socket. The serial
+transport for the real flight controller is `flight.hw.serial_transport` (hardware
+code lives in flight/hw/, CONTEXT.md rule 2).
 """
 
 from __future__ import annotations

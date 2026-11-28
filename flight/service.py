@@ -16,7 +16,9 @@ DESIGN.md mentions a Unix socket; START_HERE asks for something that also works
 on Windows, so this is HTTP on the loopback interface instead (DECISIONS.md).
 
 Run it against the fake vehicle:   python -m flight.service --fake
-Or against SITL later:             python -m flight.service --udp 14550
+Or against SITL:                   python -m flight.service --udp 14550
+Real flight controller (HARDWARE):  python -m flight.service --serial /dev/ttyACM0 --props-off-battery-unplugged
+                                    (or --supervised-flight-test, only when the student says one is under way)
 (Real hardware needs a serial transport in flight/hw, which isn't written yet.)
 """
 
@@ -284,9 +286,17 @@ def main(argv=None) -> None:
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--fake", action="store_true", help="drive the fake vehicle in this process (no hardware)")
     src.add_argument("--udp", type=int, metavar="PORT", help="listen for MAVLink on 127.0.0.1:PORT (e.g. SITL)")
+    src.add_argument("--serial", metavar="DEVICE", help="HARDWARE: the flight controller's USB serial port (named, never scanned)")
+    hw = p.add_mutually_exclusive_group()
+    hw.add_argument("--props-off-battery-unplugged", action="store_true", help="with --serial: bench mode")
+    hw.add_argument("--supervised-flight-test", action="store_true",
+                    help="with --serial: only when the student says a supervised flight test is under way")
+    p.add_argument("--baud", type=int, default=115200, help="with --serial")
     p.add_argument("--gps", action="store_true", help="fake vehicle: with a GPS")
     p.add_argument("--state-file", type=Path, default=DEFAULT_STATE_FILE)
     args = p.parse_args(argv)
+    if args.serial and not (args.props_off_battery_unplugged or args.supervised_flight_test):
+        p.error("--serial needs --props-off-battery-unplugged (bench) or --supervised-flight-test")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 
     from .link import MavLink
@@ -304,7 +314,12 @@ def main(argv=None) -> None:
         transport = a
         print("FAKE VEHICLE: nothing here touches hardware.")
     else:
-        transport = UdpTransport(args.udp)
+        if args.serial:
+            from .hw.serial_transport import BENCH, SUPERVISED_FLIGHT_TEST, SerialTransport
+            transport = SerialTransport(args.serial, args.baud,
+                                        hardware=SUPERVISED_FLIGHT_TEST if args.supervised_flight_test else BENCH)
+        else:
+            transport = UdpTransport(args.udp)
         golden = {}  # no golden file loaded: preflight will refuse ("not in the golden file")
         golden_file = Path(__file__).resolve().parent / "params" / "golden.parm"
         if golden_file.exists():
