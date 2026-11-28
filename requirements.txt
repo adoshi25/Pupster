@@ -1,0 +1,4 @@
+# Flight stack for Flying Pupper. Install into flight_stack/.venv only.
+pymavlink>=2.4.40
+pytest>=7
+pyyaml>=6

@@ -1,0 +1,155 @@
+"""Every limit, timing and threshold the flight stack uses, in one place.
+
+Source: context/DESIGN.md §5 (the supervised hop) and §6 (checks). Every value
+below is a PROPOSAL for the student to confirm (and then tune in ArduPilot SITL
+and on the bench). Nothing here has been measured on the real drone yet.
+
+Units are SI inside (m, s, m/s, V, mAh); RC values are PWM microseconds; angles
+are degrees only where the name says `_deg`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from typing import Tuple
+
+# ArduCopter flight mode numbers (HEARTBEAT.custom_mode). Verified against the
+# ArduPilot docs, see ASSUMPTIONS.md.
+MODE_STABILIZE = 0
+MODE_ALT_HOLD = 2
+MODE_LAND = 9
+MODE_NAMES = {0: "STABILIZE", 1: "ACRO", 2: "ALT_HOLD", 3: "AUTO", 4: "GUIDED", 5: "LOITER", 6: "RTL",
+              9: "LAND", 16: "POSHOLD", 17: "BRAKE"}
+
+
+def mode_name(mode: int | None) -> str:
+    """A flight mode number in words ("ALT_HOLD"), or "unknown"."""
+    if mode is None:
+        return "unknown"
+    return MODE_NAMES.get(mode, f"mode {mode}")
+
+
+@dataclass(frozen=True)
+class FlightConfig:
+    """All limits for one supervised hop. Frozen: change it with `replace()`.
+
+    Every field is a proposal for the student to confirm (see each comment).
+    """
+
+    # ------------------------------------------------------------- MAVLink identity
+    gcs_system_id: int = 255  # PROPOSAL: must equal the GCS sysid ArduPilot watches (SYSID_MYGCS / MAV_GCS_SYSID)
+    gcs_component_id: int = 190  # PROPOSAL: MAV_COMP_ID_MISSIONPLANNER, a normal GCS component id
+    target_system: int = 1  # PROPOSAL: the flight controller's SYSID_THISMAV (default 1)
+    target_component: int = 1  # PROPOSAL: MAV_COMP_ID_AUTOPILOT1
+    heartbeat_hz: float = 2.0  # PROPOSAL: GCS heartbeat rate; well inside FS_GCS_TIMEOUT
+    expected_vehicle_type: int = 2  # PROPOSAL: MAV_TYPE_QUADROTOR
+    expected_autopilot: int = 3  # PROPOSAL: MAV_AUTOPILOT_ARDUPILOTMEGA
+    expected_firmware_prefix: Tuple[int, int] = (4, 6)  # PROPOSAL: ArduCopter major.minor the golden params were made on
+
+    # ------------------------------------------------------------- RC channels (1-based)
+    throttle_channel: int = 3  # PROPOSAL: ArduPilot default RCMAP_THROTTLE
+    yaw_channel: int = 4  # PROPOSAL: ArduPilot default RCMAP_YAW (only used if allow_yaw_override)
+    allow_yaw_override: bool = False  # PROPOSAL: off; yaw (turn_in_air) is a later, separate decision
+    mode_channel: int = 5  # PROPOSAL: FLTMODE_CH default 5 (read-only for the supervisor)
+    kill_channel: int = 6  # PROPOSAL: RC6_OPTION = 31 Motor Emergency Stop (read-only)
+    authority_channel: int = 7  # PROPOSAL: RC7_OPTION = 46 RC Override Enable (read-only)
+    rc_min_channels: int = 7  # PROPOSAL: 4 sticks + mode + kill + authority
+    switch_high_pwm: int = 1800  # PROPOSAL: ArduPilot treats an aux switch above 1800 as high
+    switch_low_pwm: int = 1200  # PROPOSAL: ... and below 1200 as low
+    kill_run_is_low: bool = True  # PROPOSAL: kill switch low = RUN (Motor Emergency Stop high = stop)
+
+    # ------------------------------------------------------------- throttle (AltHold climb rate)
+    throttle_min_pwm: int = 1000  # PROPOSAL: match RC3_MIN after calibration
+    throttle_mid_pwm: int = 1500  # PROPOSAL: stick centre
+    throttle_max_pwm: int = 2000  # PROPOSAL: match RC3_MAX after calibration
+    thr_dz_pwm: int = 100  # PROPOSAL: ArduCopter THR_DZ default 100 (each side of centre)
+    climb_step_pwm: int = 160  # PROPOSAL: centre + 160 = 60 PWM past the deadzone, about 0.3 m/s at PILOT_SPEED_UP 250 cm/s
+    expected_rc_override_time_s: float = 1.0  # PROPOSAL: RC_OVERRIDE_TIME set to 1 s (default 3 s)
+    expected_fs_gcs_timeout_s: float = 2.0  # PROPOSAL: FS_GCS_TIMEOUT set to 2 s (default 5 s)
+
+    # ------------------------------------------------------------- the hop (§5)
+    allowed_heights_m: Tuple[float, ...] = (0.5,)  # PROPOSAL: start with 0.5 m only (§7)
+    max_hold_s: float = 5.0  # PROPOSAL: hold at most 5 s (§7)
+    min_hold_s: float = 0.0  # PROPOSAL: a zero hold is allowed (climb then land)
+    wait_authority_s: float = 20.0  # PROPOSAL: authority off->on within 20 s of the request (§5)
+    arm_settle_s: float = 0.5  # PROPOSAL: send minimum throttle this long before the arm command
+    arm_timeout_s: float = 3.0  # PROPOSAL: armed within 3 s, else disarm and FAULT (§5)
+    climb_timeout_s: float = 10.0  # PROPOSAL: reach the target within 10 s, else LAND (§5)
+    land_timeout_s: float = 40.0  # PROPOSAL: from LAND to disarmed; 0.5 m at 0.35 m/s is ~2 s, so 40 s means something is wrong
+    land_mode_retry_s: float = 0.5  # PROPOSAL: resend "set mode LAND" this often until ArduPilot reports LAND
+    disarm_retry_s: float = 1.0  # PROPOSAL: resend the backup disarm this often after touchdown
+    cooldown_s: float = 120.0  # PROPOSAL: motors and battery cool for 2 min between hops (§5)
+    loop_hz: float = 20.0  # PROPOSAL: supervisor loop rate (§4 says 20-50 Hz)
+
+    # ------------------------------------------------------------- preflight (§6)
+    preflight_heartbeat_max_age_s: float = 1.0  # PROPOSAL: heartbeat younger than 1 s (§6)
+    preflight_telemetry_max_age_s: float = 1.0  # PROPOSAL: attitude/altitude/battery/EKF/RC younger than 1 s
+    battery_cells: int = 6  # PROPOSAL: 6S assumed (CONTEXT.md, to confirm)
+    battery_rest_min_v_per_cell: float = 3.9  # PROPOSAL: at rest at or above ~3.9 V/cell before arming (§6)
+    baro_steady_window_s: float = 2.0  # PROPOSAL: on the ground, look at the last 2 s of altitude...
+    baro_steady_max_spread_m: float = 0.3  # PROPOSAL: ... it must stay within 0.3 m peak to peak
+    ground_max_abs_alt_m: float = 0.5  # PROPOSAL: on the ground the relative altitude reads within 0.5 m of zero
+    pupper_report_max_age_s: float = 2.0  # PROPOSAL: Pupper's readiness report must be this fresh to arm
+    require_pupper_report: bool = True  # PROPOSAL: no hop without a fresh "Pupper ready" report
+
+    # ------------------------------------------------------------- in flight (§6)
+    flight_telemetry_max_age_s: float = 0.3  # PROPOSAL: LAND if telemetry is older than 0.3 s (§6)
+    altitude_margin_m: float = 0.5  # PROPOSAL: LAND above target + 0.5 m (§6)
+    test_ceiling_m: float = 1.5  # PROPOSAL: absolute test ceiling; the tether caps the height here too
+    max_tilt_deg: float = 30.0  # PROPOSAL: LAND above 30 degrees of tilt (§6); ANGLE_MAX should be 15-20
+    max_climb_rate_mps: float = 1.0  # PROPOSAL: "much faster than commanded": the step asks for ~0.3 m/s
+    max_descent_rate_mps: float = 2.0  # PROPOSAL: falling faster than this outside LAND is implausible -> LAND
+    min_plausible_alt_m: float = -0.5  # PROPOSAL: a relative altitude below -0.5 m in flight is implausible
+    alt_source_disagree_m: float = 1.0  # PROPOSAL: two altitude sources more than 1 m apart -> implausible
+    battery_land_v_per_cell: float = 3.5  # PROPOSAL: LAND at 3.5 V/cell under load
+    battery_capacity_mah: float = 4000.0  # PROPOSAL: pack capacity, to confirm
+    battery_land_used_fraction: float = 0.7  # PROPOSAL: LAND once 70% of capacity is used
+    max_loop_period_s: float = 0.15  # PROPOSAL: a supervisor loop gap over 0.15 s (3 periods) is an overrun -> LAND
+    rc_link_max_age_s: float = 0.5  # PROPOSAL: RC_CHANNELS older than 0.5 s means the radio link is in doubt
+
+    # ------------------------------------------------------------- GPS (only an extra check, §11)
+    gps_min_fix_type: int = 3  # PROPOSAL: 3 = 3D fix (GPS_FIX_TYPE_3D_FIX)
+    gps_min_satellites: int = 8  # PROPOSAL: at least 8 satellites to call the GPS healthy
+    gps_max_hdop: float = 2.0  # PROPOSAL: HDOP 2.0 or better (GPS_RAW_INT.eph / 100)
+    gps_drift_radius_m: float = 3.0  # PROPOSAL: LAND if a healthy GPS shows >3 m from the takeoff point
+    gps_max_age_s: float = 1.0  # PROPOSAL: GPS older than 1 s doesn't count as healthy
+
+    # ------------------------------------------------------------- service
+    service_host: str = "127.0.0.1"  # fixed: localhost only, never change
+    service_port: int = 0  # PROPOSAL: 0 picks a free port; the port is written next to the token
+
+    def with_(self, **changes) -> "FlightConfig":
+        """A copy with some fields changed (tests and the demo use this)."""
+        return replace(self, **changes)
+
+    @property
+    def override_channels_allowed(self) -> Tuple[int, ...]:
+        """The only RC channels the link may ever override."""
+        return (self.throttle_channel, self.yaw_channel) if self.allow_yaw_override else (self.throttle_channel,)
+
+    @property
+    def climb_pwm(self) -> int:
+        return self.throttle_mid_pwm + self.climb_step_pwm
+
+    def validate(self) -> None:
+        """Refuse a config that would make the hop unsafe or meaningless."""
+        problems = []
+        if self.service_host not in ("127.0.0.1", "localhost", "::1"):
+            problems.append(f"service_host must be localhost, not {self.service_host!r}")
+        if self.throttle_channel in (self.mode_channel, self.kill_channel, self.authority_channel):
+            problems.append("the throttle channel can't be the mode, kill or authority channel")
+        if self.climb_step_pwm <= self.thr_dz_pwm:
+            problems.append(f"climb_step_pwm {self.climb_step_pwm} must be above thr_dz_pwm {self.thr_dz_pwm} or it won't climb")
+        if self.climb_pwm >= self.throttle_max_pwm:
+            problems.append("climb throttle must stay below full throttle")
+        if any(h + self.altitude_margin_m > self.test_ceiling_m + 1e-9 for h in self.allowed_heights_m):
+            problems.append(f"every allowed height + {self.altitude_margin_m} m margin must be at or under the "
+                            f"test ceiling {self.test_ceiling_m} m")
+        if self.max_tilt_deg > 45:
+            problems.append("max_tilt_deg over 45 is not a safety limit")
+        if problems:
+            raise ValueError("; ".join(problems))
+
+
+DEFAULT = FlightConfig()
+DEFAULT.validate()
