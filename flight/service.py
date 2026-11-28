@@ -5,6 +5,7 @@
     POST /land                          -> {"ok", "message"}
     POST /pupper {"ok", "reason"}       -> the robot side reports Pupper's readiness or a fault
     POST /reset_fault                   -> for a person at the drone (no Gemini tool calls this)
+    POST /new_pack                      -> a person fitted a fresh pack: count mAh and armed time from zero
 
 Every request needs `Authorization: Bearer <token>`. The token and port are
 written to a JSON file (default `flight_stack/run/service.json`, mode 0600)
@@ -160,6 +161,8 @@ class FlightService:
             return 200, {"ok": True, "message": "noted"}
         if method == "POST" and path == "/reset_fault":
             return 200, self.sup.reset_fault().as_dict()
+        if method == "POST" and path == "/new_pack":
+            return 200, self.sup.new_pack().as_dict()
         return 404, {"ok": False, "message": f"no such endpoint {method} {path}"}
 
 
@@ -266,6 +269,10 @@ class FlightClient:
 
     def land(self) -> dict:
         return self._call("POST", "/land", {})
+
+    def new_pack(self) -> dict:
+        """For a person at the drone after fitting a fresh pack (no Gemini tool calls this)."""
+        return self._call("POST", "/new_pack", {})
 
     def report_pupper(self, ok: bool, reason: str = "") -> dict:
         return self._call("POST", "/pupper", {"ok": ok, "reason": reason})

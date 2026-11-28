@@ -185,15 +185,57 @@ def test_radio_failsafe_lands():
     assert sim.link.telemetry().rc_receiver_healthy is False
 
 
-def test_battery_sag_and_failsafe():
-    sim = Sim(pilot=ScriptedPilot(authority=True), battery_soc=0.2)  # OCV ~21.9 V, sags under load
+def test_battery_sag_and_voltage_failsafe_raw():
+    # raw voltage source: a tired, low pack sags under BATT_LOW_VOLT and the timer runs out
+    sim = Sim(pilot=ScriptedPilot(authority=True), battery_soc=0.2, r_internal=0.12,
+              params={"BATT_FS_VOLTSRC": 0, "BATT_ARM_VOLT": 0})  # start low on purpose: arming check off here
     rest = sim.vehicle.volts
     arm(sim)
     gcs(sim, 2.0, throttle=1660)
-    assert sim.vehicle.volts < rest - 1.5  # 40 A x 0.05 ohm
+    assert sim.vehicle.volts < rest - 4.0  # ~42 A x 0.12 ohm
     assert sim.vehicle.mah_used > 10
-    gcs(sim, 12.0, throttle=1500)
+    gcs(sim, 7.0, throttle=1500)
     assert sim.vehicle.battery_failsafe and sim.vehicle.mode == MODE_LAND
+
+
+def test_sag_compensated_voltage_ignores_load_sag():
+    # FS_VOLTSRC 1 (proposed): the same sag doesn't trip ArduPilot's voltage failsafe on a charged pack
+    sim = Sim(pilot=ScriptedPilot(authority=True), battery_soc=0.95, r_internal=0.12)
+    arm(sim)
+    gcs(sim, 8.0, throttle=1660)
+    assert sim.vehicle.volts / 6 < 3.5 and sim.vehicle.resting_estimate() / 6 > 4.0
+    assert not sim.vehicle.battery_failsafe
+
+
+def test_capacity_failsafe_is_immediate():
+    sim = Sim(pilot=ScriptedPilot(authority=True), mah_used=1500.0,  # 700 mAh left, BATT_LOW_MAH 660
+              params={"BATT_ARM_MAH": 0})  # starts below the arming capacity on purpose
+    arm(sim)
+    gcs(sim, 1.0, throttle=1660)
+    assert not sim.vehicle.battery_failsafe
+    sim.vehicle.mah_used = 1545.0  # 655 left
+    gcs(sim, 0.1, throttle=1660)
+    assert sim.vehicle.battery_failsafe and sim.vehicle.battery_failsafe_level == "low"
+    assert sim.vehicle.mode == MODE_LAND
+
+
+def test_lipo_curve_and_current_reported():
+    sim = Sim(battery_soc=1.0)
+    assert sim.vehicle.volts == pytest.approx(25.2 - 0.5 * 0.06, abs=0.05)
+    sim.run(1.0)
+    t = sim.link.telemetry()
+    assert t.battery_current_a == pytest.approx(0.5, abs=0.01)
+
+
+@pytest.mark.parametrize("kw, words", [
+    ({"battery_soc": 0.5}, "minimum arming voltage"),       # 3.84 V/cell resting < BATT_ARM_VOLT 24.0
+    ({"mah_used": 1400.0}, "minimum arming capacity"),      # 800 left < BATT_ARM_MAH 880
+])
+def test_arming_refused_on_a_tired_pack(kw, words):
+    sim = Sim(pilot=ScriptedPilot(authority=True), **kw)
+    gcs(sim, 0.6, throttle=1000)
+    assert not sim.vehicle.request_arm(True, source="test")
+    assert any(words in e for _, e in sim.vehicle.events)
 
 
 def test_altitude_fence():

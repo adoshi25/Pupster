@@ -43,8 +43,11 @@ DEFAULT_PARAMS: Dict[str, float] = {
     "THR_DZ": 100, "PILOT_SPEED_UP": 250, "PILOT_SPEED_DN": 0,  # cm/s; DN 0 = use UP
     "LAND_SPEED": 35,  # cm/s (LAND_SPD_MS on 4.7)
     "LAND_REPOSITION": 1, "DISARM_DELAY": 10,
-    "BATT_LOW_VOLT": 21.0, "BATT_CRT_VOLT": 20.4, "BATT_FS_LOW_ACT": 1, "BATT_FS_CRT_ACT": 1, "BATT_LOW_TIMER": 10,
-    "BATT_CAPACITY": 4000, "BATT_LOW_MAH": 0,
+    # Battery: proposals for a 2200 mAh 6S pack (safety_params.yaml; names checked in Copter-4.7.3 source,
+    # AP_BattMonitor_Params.cpp). Voltages are judged on the sag-compensated estimate (FS_VOLTSRC 1).
+    "BATT_LOW_VOLT": 21.0, "BATT_CRT_VOLT": 20.4, "BATT_FS_LOW_ACT": 1, "BATT_FS_CRT_ACT": 1, "BATT_LOW_TIMER": 5,
+    "BATT_FS_VOLTSRC": 1, "BATT_CAPACITY": 2200, "BATT_LOW_MAH": 660, "BATT_CRT_MAH": 440,
+    "BATT_ARM_VOLT": 24.0, "BATT_ARM_MAH": 880,
     "FENCE_ENABLE": 1, "FENCE_TYPE": 1, "FENCE_ALT_MAX": 2.0, "FENCE_ACTION": 2,
     "RC5_OPTION": 0, "RC6_OPTION": 31, "RC7_OPTION": 46, "FLTMODE_CH": 5,
     "FLTMODE1": 0, "FLTMODE3": 2, "FLTMODE6": 9, "FS_EKF_ACTION": 1,
@@ -106,7 +109,8 @@ class FakeVehicle:
     def __init__(self, transport: Transport, clock: Clock, *, gps: bool = False, wind_mps: Tuple[float, float] = (0, 0),
                  seed: int = 1, params: Optional[Dict[str, float]] = None, pilot: Optional[ScriptedPilot] = None,
                  battery_soc: float = 0.95, firmware: Tuple[int, int, int] = (4, 6, 2),
-                 land_disarm_needs_min_throttle: bool = True, rc_failsafe_ignores_overrides: bool = False) -> None:
+                 land_disarm_needs_min_throttle: bool = True, rc_failsafe_ignores_overrides: bool = False,
+                 r_internal: float = 0.06, mah_used: float = 0.0) -> None:
         self.t, self.clock = transport, clock
         self.mav = mavlink.MAVLink(_W(transport), srcSystem=1, srcComponent=1)
         self.rx = mavlink.MAVLink(None)
@@ -142,10 +146,13 @@ class FakeVehicle:
         # battery
         self.capacity = float(self.params["BATT_CAPACITY"])
         self.soc = battery_soc
-        self.mah_used = 0.0
+        self.mah_used = mah_used  # the FC's counter (it survives a pack swap while USB powers the FC: A29)
+        self.r_internal = r_internal  # ohm, whole pack: ~10 mOhm/cell for a healthy small pack; tired: 0.12+
+        self.amps = 0.5
         self.volts = self._ocv()
         self.batt_low_for = 0.0
-        self.r_internal = 0.05  # ohm, whole pack (a tired pack: raise it)
+        self.batt_crt_for = 0.0
+        self.battery_failsafe_level = ""  # "", "low", "critical"
         self.updraft_mps = 0.0  # extra vertical speed while airborne (a gust), set by tests
         # RC and failsafes
         self.overrides: Dict[int, Tuple[int, float]] = {}  # channel -> (pwm, time set)
@@ -185,9 +192,21 @@ class FakeVehicle:
             self.log(f"mode {mode_name(mode)} ({source})", statustext=False)
         return True
 
+    # LiPo resting voltage per cell against state of charge (typical published curves; not this pack's).
+    OCV_CURVE = ((0.0, 3.30), (0.05, 3.55), (0.10, 3.68), (0.20, 3.73), (0.30, 3.77), (0.40, 3.80), (0.50, 3.84),
+                 (0.60, 3.88), (0.70, 3.95), (0.80, 4.02), (0.90, 4.10), (1.0, 4.20))
+
     def _ocv(self) -> float:
-        cells = 6
-        return cells * (3.5 + 0.7 * max(0.0, min(1.0, self.soc)))
+        soc = max(0.0, min(1.0, self.soc))
+        pts = self.OCV_CURVE
+        for (s0, v0), (s1, v1) in zip(pts, pts[1:]):
+            if soc <= s1:
+                return 6 * (v0 + (v1 - v0) * (soc - s0) / (s1 - s0))
+        return 6 * pts[-1][1]
+
+    def resting_estimate(self) -> float:
+        """ArduPilot's sag-compensated voltage: V + I x R (it estimates R; the fake knows it)."""
+        return self.volts + self.amps * self.r_internal
 
     # ================================================================ RC
     def pilot_channels(self) -> List[int]:
@@ -343,6 +362,13 @@ class FakeVehicle:
             why = "Arm: Throttle too high"
         elif not self.baro_ok:
             why = "PreArm: Baro not healthy"
+        elif self.params.get("BATT_ARM_VOLT", 0) > 0 and self.volts < self.params["BATT_ARM_VOLT"]:
+            why = "PreArm: Battery 1 below minimum arming voltage"
+        elif (self.params.get("BATT_ARM_MAH", 0) > 0
+              and self.params["BATT_CAPACITY"] - self.mah_used < self.params["BATT_ARM_MAH"]):
+            why = "PreArm: Battery 1 below minimum arming capacity"
+        elif self._battery_failsafe_level(0.0):
+            why = f"PreArm: Battery 1 {self._battery_failsafe_level(0.0)} failsafe"
         if why:
             self.log(why)
             return False
@@ -428,14 +454,16 @@ class FakeVehicle:
             if self.radio_failsafe:
                 self.log("Radio Failsafe Cleared")
             self.radio_lost_since, self.radio_failsafe = None, False
-        # Battery failsafe: https://ardupilot.org/copter/docs/failsafe-battery.html (A21)
-        low = self.params["BATT_LOW_VOLT"] > 0 and self.volts < self.params["BATT_LOW_VOLT"]
-        self.batt_low_for = self.batt_low_for + dt if low else 0.0
-        if self.armed and not self.battery_failsafe and self.batt_low_for > self.params["BATT_LOW_TIMER"]:
-            self.battery_failsafe = True
-            self.log("Battery 1 is low")
-            if self.params["BATT_FS_LOW_ACT"] == 1 and not self.landed:
-                self.set_mode(MODE_LAND, "battery failsafe")
+        # Battery failsafe: https://ardupilot.org/copter/docs/failsafe-battery.html (A21, A30), as in
+        # AP_BattMonitor_Backend::update_failsafes: voltage needs LOW_TIMER, capacity is immediate.
+        level = self._battery_failsafe_level(dt)
+        if level and self.armed and (not self.battery_failsafe or (level == "critical"
+                                                                  and self.battery_failsafe_level == "low")):
+            self.battery_failsafe, self.battery_failsafe_level = True, level
+            self.log(f"Battery 1 is {level}")
+            act = self.params["BATT_FS_CRT_ACT" if level == "critical" else "BATT_FS_LOW_ACT"]
+            if act == 1 and not self.landed and self.mode != MODE_LAND:
+                self.set_mode(MODE_LAND, f"battery failsafe ({level})")
         # Altitude fence: https://ardupilot.org/copter/docs/common-ac2_simple_geofence.html (A20)
         if (self.params["FENCE_ENABLE"] and int(self.params["FENCE_TYPE"]) & 1 and self.armed
                 and not self.fence_breached and self.ekf_alt > self.params["FENCE_ALT_MAX"]):
@@ -504,6 +532,21 @@ class FakeVehicle:
         else:
             self.ground_idle_low_for = 0.0
 
+    def _battery_failsafe_level(self, dt: float) -> str:
+        p = self.params
+        v = self.resting_estimate() if p.get("BATT_FS_VOLTSRC", 0) == 1 else self.volts
+        remaining = p["BATT_CAPACITY"] - self.mah_used
+        crt_v = p["BATT_CRT_VOLT"] > 0 and v < p["BATT_CRT_VOLT"]
+        low_v = p["BATT_LOW_VOLT"] > 0 and v < p["BATT_LOW_VOLT"]
+        self.batt_crt_for = self.batt_crt_for + dt if crt_v else 0.0
+        self.batt_low_for = self.batt_low_for + dt if low_v else 0.0
+        timer = p["BATT_LOW_TIMER"]
+        if (timer > 0 and self.batt_crt_for > timer) or (p.get("BATT_CRT_MAH", 0) > 0 and remaining < p["BATT_CRT_MAH"]):
+            return "critical"
+        if (timer > 0 and self.batt_low_for > timer) or (p.get("BATT_LOW_MAH", 0) > 0 and remaining < p["BATT_LOW_MAH"]):
+            return "low"
+        return ""
+
     def _sensors(self, dt: float) -> None:
         self.baro_drift += self.baro_drift_rate * dt
         measured = self.z + self.baro_drift + self.rng.gauss(0.0, self.baro_noise)
@@ -518,6 +561,7 @@ class FakeVehicle:
             amps = 3.0
         else:
             amps = 40.0 * (1.1 if self.vz > 0.1 else 1.0)
+        self.amps = amps
         self.mah_used += amps * dt / 3.6
         self.soc -= amps * dt / 3.6 / self.capacity
         self.volts = self._ocv() - amps * self.r_internal
@@ -558,10 +602,11 @@ class FakeVehicle:
             gps = mavlink.MAV_SYS_STATUS_SENSOR_GPS if self.gps_enabled else 0
             present = baro | rc | gps
             health = (baro if self.baro_ok else 0) | (rc if self.pilot.radio_ok else 0) | gps
-            m.sys_status_send(present, present, health, 300, int(self.volts * 1000), 0,
+            m.sys_status_send(present, present, health, 300, int(self.volts * 1000), int(self.amps * 100),
                               int(max(0.0, self.soc) * 100), 0, 0, 0, 0, 0, 0)
         if self._due("BATTERY_STATUS"):
-            m.battery_status_send(0, 0, 0, 2500, [65535] * 10, -1, int(self.mah_used), -1, int(max(0.0, self.soc) * 100))
+            m.battery_status_send(0, 0, 0, 2500, [65535] * 10, int(self.amps * 100), int(self.mah_used), -1,
+                                  int(max(0.0, self.soc) * 100))
         if self._due("RC_CHANNELS") and self.pilot.radio_ok:
             ch = self.pilot_channels()  # A26: reports the pilot's sticks, not the overridden value
             m.rc_channels_send(boot_ms, 8, *ch, *([0] * 10), 200)

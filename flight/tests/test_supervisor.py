@@ -302,12 +302,76 @@ def test_telemetry_freeze_lands():
     assert r.sup.state == State.LANDING and "0.3 s" in r.sup.land_reason
 
 
-def test_low_battery_lands():
+def test_low_battery_lands_on_sustained_sag_not_a_dip():
     r = Rig()
     r.to_hold()
-    r.link.set(battery_v=20.9)
+    r.link.set(battery_v=20.0)  # 3.33 V/cell under load
+    r.tick(0.5)
+    assert r.sup.state == State.HOLD  # a short dip doesn't land
+    r.link.set(battery_v=22.0)
+    r.tick(0.2)
+    r.link.set(battery_v=20.0)
+    r.tick(1.2)  # the timer restarted at the recovery, then held > 1 s
+    assert r.sup.state == State.LANDING and "3.4 V/cell" in r.sup.land_reason
+
+
+def test_battery_floor_lands_at_once():
+    r = Rig()
+    r.to_hold()
+    r.link.set(battery_v=19.0)
     r.tick()
-    assert r.sup.state == State.LANDING and "3.5 V/cell" in r.sup.land_reason
+    assert r.sup.state == State.LANDING and "hard floor" in r.sup.land_reason
+
+
+def test_mah_counted_from_new_pack():
+    r = Rig()
+    r.link.set(battery_used_mah=1300.0)  # the FC still counts the last pack (USB kept it powered)
+    r.ready()
+    assert "swap the pack" in r.sup.request_hop(0.5, 3.0).message
+    assert r.sup.new_pack().ok
+    assert r.sup.status()["pack"]["used_mah"] == 0
+    r.link.set(battery_used_mah=1350.0)
+    r.tick()
+    assert r.sup.status()["pack"]["used_mah"] == 50
+    assert r.sup.request_hop(0.5, 3.0).ok
+
+
+def test_mah_land_mark_counts_this_pack():
+    r = Rig()
+    r.link.set(battery_used_mah=500.0)
+    r.ready()
+    r.sup.new_pack()
+    r.to_hold()
+    r.link.set(battery_used_mah=500.0 + 1430.0)
+    r.tick()
+    assert r.sup.state == State.LANDING and "1430 mAh" in r.sup.land_reason
+
+
+def test_fc_reboot_resets_the_pack_count():
+    r = Rig()
+    r.link.set(battery_used_mah=900.0)
+    r.ready()
+    r.link.set(battery_used_mah=0.0)
+    r.tick()
+    assert r.sup.status()["pack"]["used_mah"] == 0
+    assert any("FC rebooted" in e[2] for e in r.sup.events)
+
+
+def test_new_pack_refused_while_armed():
+    r = Rig()
+    r.to_hold()
+    assert not r.sup.new_pack().ok
+
+
+def test_pack_armed_time_accumulates_and_limits():
+    r = Rig()
+    r.to_hold()
+    before = r.sup.pack_armed_s
+    r.tick(1.0)
+    assert r.sup.pack_armed_s == pytest.approx(before + 1.0, abs=0.06)
+    r.sup.pack_armed_s = 90.0
+    r.tick()
+    assert r.sup.state == State.LANDING and "90 s" in r.sup.land_reason
 
 
 def test_tilt_lands():
@@ -487,10 +551,11 @@ def test_land_timeout_faults_and_hands_back_throttle():
 def test_status_lists_failing_checks():
     r = Rig()
     r.ready()
-    r.link.set(battery_v=22.0)
+    r.link.set(battery_v=23.5)
     r.tick()  # status reads the snapshot taken at the last tick
     s = r.sup.status()
-    assert s["state"] == "READY" and any("3.9 V/cell" in f for f in s["failing_checks"])
+    assert s["state"] == "READY" and any("4 V/cell" in f for f in s["failing_checks"])
+    assert s["pack"]["land_mark_mah"] == 1430 and s["pack"]["capacity_mah"] == 2200
     assert s["mode"] == "ALT_HOLD" and s["gps_healthy"] is False
 
 

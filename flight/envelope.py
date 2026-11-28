@@ -15,7 +15,7 @@ from typing import Iterable, List, Optional, Sequence
 
 from .config import MODE_ALT_HOLD, FlightConfig, mode_name
 from .telemetry import (EKF_UNINITIALIZED, EKF_ATTITUDE, EKF_POS_VERT_ABS, EKF_VELOCITY_VERT,
-                        AltitudeReading, PupperReport, Telemetry, distance_m)
+                        AltitudeReading, PackState, PupperReport, Telemetry, distance_m)
 
 Reason = Optional[str]
 
@@ -215,7 +215,7 @@ def check_telemetry_fresh(t: Telemetry, max_age: float, heartbeat_max_age: Optio
 
 def preflight_reasons(t: Telemetry, cfg: FlightConfig, *, param_differences: Optional[Sequence[str]],
                       ground_altitudes: Sequence[float], pupper: Optional[PupperReport],
-                      worst_loop_period_s: Optional[float]) -> List[str]:
+                      worst_loop_period_s: Optional[float], pack: Optional[PackState] = None) -> List[str]:
     """Every preflight check that fails, in a fixed order. Empty list = clear to ask for authority.
 
     The authority switch is checked separately (it must be turned on freshly,
@@ -231,6 +231,7 @@ def preflight_reasons(t: Telemetry, cfg: FlightConfig, *, param_differences: Opt
         check_baro(t, cfg, ground_altitudes),
         check_ground_altitude(t, cfg),
         check_battery_rest(t, cfg),
+        check_pack(t, cfg, pack),
         check_rc_link(t, cfg),
         check_kill_switch(t, cfg),
         check_mode_althold(t, cfg),
@@ -284,16 +285,41 @@ def check_vertical_speed(climb_mps: Optional[float], cfg: FlightConfig) -> Reaso
     return None
 
 
-def check_battery_flight(t: Telemetry, cfg: FlightConfig) -> Reason:
+def _pack(t: Telemetry, pack: Optional[PackState]) -> PackState:
+    return pack if pack is not None else PackState(used_mah=t.battery_used_mah)
+
+
+def check_pack(t: Telemetry, cfg: FlightConfig, pack: Optional[PackState] = None) -> Reason:
+    """Preflight: is there room on this pack for one more hop (mAh and armed time)?"""
+    p = _pack(t, pack)
+    mark = cfg.battery_capacity_mah * cfg.battery_land_used_fraction
+    if p.used_mah is not None and p.used_mah + cfg.battery_hop_reserve_mah > mark:
+        return (f"this pack has {p.used_mah:.0f} mAh used; a hop needs about {cfg.battery_hop_reserve_mah:.0f} mAh "
+                f"more and the land mark is {mark:.0f} mAh ({cfg.battery_land_used_fraction:.0%} of "
+                f"{cfg.battery_capacity_mah:.0f} mAh): swap the pack")
+    if p.armed_s > cfg.max_pack_armed_s - cfg.pack_min_left_s:
+        return (f"this pack has been armed {p.armed_s:.0f} s of {cfg.max_pack_armed_s:g} s and a hop needs "
+                f"{cfg.pack_min_left_s:g} s left: swap the pack")
+    return None
+
+
+def check_battery_flight(t: Telemetry, cfg: FlightConfig, pack: Optional[PackState] = None) -> Reason:
+    """In flight: hard floor, sustained sag, mAh used, armed time on this pack."""
+    p = _pack(t, pack)
     if t.battery_v is not None:
         v = per_cell(t.battery_v, cfg)
-        if v <= cfg.battery_land_v_per_cell:
-            return f"battery {v:.2f} V/cell at or below the land threshold {cfg.battery_land_v_per_cell:g} V/cell"
-    if t.battery_used_mah is not None:
+        if v <= cfg.battery_floor_v_per_cell:
+            return f"battery {v:.2f} V/cell at or below the hard floor {cfg.battery_floor_v_per_cell:g} V/cell"
+        if v < cfg.battery_sag_v_per_cell and p.sag_for_s > cfg.battery_sag_hold_s:
+            return (f"battery {v:.2f} V/cell under load, below {cfg.battery_sag_v_per_cell:g} V/cell for "
+                    f"{p.sag_for_s:.1f} s (limit {cfg.battery_sag_hold_s:g} s)")
+    if p.used_mah is not None:
         limit = cfg.battery_capacity_mah * cfg.battery_land_used_fraction
-        if t.battery_used_mah >= limit:
-            return (f"battery {t.battery_used_mah:.0f} mAh used, at or past the land threshold {limit:.0f} mAh "
+        if p.used_mah >= limit:
+            return (f"battery {p.used_mah:.0f} mAh used, at or past the land threshold {limit:.0f} mAh "
                     f"({cfg.battery_land_used_fraction:.0%} of {cfg.battery_capacity_mah:.0f} mAh)")
+    if p.armed_s >= cfg.max_pack_armed_s:
+        return f"armed {p.armed_s:.0f} s on this pack (limit {cfg.max_pack_armed_s:g} s for early tests)"
     return None
 
 
@@ -325,7 +351,8 @@ def check_rc_flight(t: Telemetry, cfg: FlightConfig) -> Reason:
 
 
 def inflight_reasons(t: Telemetry, cfg: FlightConfig, *, target_m: float, takeoff_gps: Optional[tuple],
-                     pupper: Optional[PupperReport], loop_period_s: Optional[float]) -> List[str]:
+                     pupper: Optional[PupperReport], loop_period_s: Optional[float],
+                     pack: Optional[PackState] = None) -> List[str]:
     """Every in-flight reason to LAND, in priority order. Empty list = keep going."""
     stale = check_telemetry_fresh(t, cfg.flight_telemetry_max_age_s, cfg.flight_heartbeat_max_age_s)
     if stale:
@@ -336,7 +363,7 @@ def inflight_reasons(t: Telemetry, cfg: FlightConfig, *, target_m: float, takeof
         check_altitude_limits(t.altitude.value_m, target_m, cfg) if t.altitude else None,
         check_tilt(t, cfg),
         check_vertical_speed(t.climb_mps, cfg),
-        check_battery_flight(t, cfg),
+        check_battery_flight(t, cfg, pack),
         check_gps_drift(t, takeoff_gps, cfg),
         check_rc_flight(t, cfg),
         check_pupper_flight(pupper),

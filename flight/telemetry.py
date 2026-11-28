@@ -75,7 +75,8 @@ class Telemetry:
     climb_age: Optional[float] = None
 
     battery_v: Optional[float] = None
-    battery_used_mah: Optional[float] = None
+    battery_used_mah: Optional[float] = None  # the FC's counter (BATTERY_STATUS.current_consumed); see PackState
+    battery_current_a: Optional[float] = None  # SYS_STATUS.current_battery; None if the FC doesn't measure current
     battery_age: Optional[float] = None
 
     rc_channels: Tuple[int, ...] = ()
@@ -120,3 +121,17 @@ def distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     x = math.radians(lon2 - lon1) * math.cos(math.radians((lat1 + lat2) / 2))
     y = math.radians(lat2 - lat1)
     return r * math.hypot(x, y)
+
+
+@dataclass(frozen=True)
+class PackState:
+    """What the supervisor has counted for the pack in use (it needs state over time).
+
+    used_mah: mAh used from this pack (the FC's counter minus its value when the pack
+    started), or None if the FC doesn't report it. armed_s: time armed on this pack.
+    sag_for_s: how long the loaded voltage has been under the sag threshold (0 if not).
+    """
+
+    used_mah: Optional[float] = None
+    armed_s: float = 0.0
+    sag_for_s: float = 0.0

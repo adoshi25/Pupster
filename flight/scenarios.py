@@ -202,7 +202,7 @@ def mode_changed(gps: bool) -> Outcome:
 
 def low_battery(gps: bool) -> Outcome:
     sim = build(gps)
-    sim.vehicle.r_internal = 0.1  # a tired pack: 4 V of sag at hover current
+    sim.vehicle.r_internal = 0.12  # a tired pack: ~0.8 V/cell of sag at hover current (healthy: 0.06)
     request_hop_and_hand_over(sim)
     run_to_state(sim, State.LANDING, 30.0)
     reason = sim.supervisor.land_reason

@@ -201,6 +201,7 @@ class MavLink:
             baro = mavlink.MAV_SYS_STATUS_SENSOR_ABSOLUTE_PRESSURE
             rc = mavlink.MAV_SYS_STATUS_SENSOR_RC_RECEIVER
             kw.update(battery_v=sys_status.voltage_battery / 1000.0, battery_age=self.age("SYS_STATUS"),
+                      battery_current_a=(sys_status.current_battery / 100.0 if sys_status.current_battery >= 0 else None),
                       sys_status_age=self.age("SYS_STATUS"),
                       baro_healthy=bool(sys_status.onboard_control_sensors_health & baro),
                       rc_receiver_healthy=(bool(sys_status.onboard_control_sensors_health & rc)

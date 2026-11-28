@@ -137,3 +137,15 @@ def test_real_time_loop_connects(tmp_path):
     finally:
         service.stop()
     assert not (tmp_path / "s.json").exists()  # removed on stop
+
+
+def test_new_pack_through_the_client(svc):
+    sim, _service, client = svc
+    sim.vehicle.mah_used = 700.0
+    sim.run(1.0)
+    assert client.status()["pack"]["used_mah"] == 700
+    r = client.new_pack()
+    assert r["ok"] and "resting" in r["message"]
+    sim.run(0.2)
+    s = client.status()
+    assert s["pack"]["used_mah"] == 0 and s["pack"]["land_mark_mah"] == 1430

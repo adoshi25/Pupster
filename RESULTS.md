@@ -16,8 +16,8 @@ Every row has to be repeated in SITL and on the bench (PLAN.md steps 13 and 16).
 | Authority switched off mid-hold | on | PASS | PASSIVE (the safety pilot switched authority off (channel 7)); afterwards the supervisor sent only ['HEARTBEAT'] |
 | Mode changed by the pilot | off | PASS | PASSIVE: flight mode changed to STABILIZE by someone else (supervisor expected ALT_HOLD) |
 | Mode changed by the pilot | on | PASS | PASSIVE: flight mode changed to STABILIZE by someone else (supervisor expected ALT_HOLD) |
-| Low battery | off | PASS | LANDING: battery 3.43 V/cell at or below the land threshold 3.5 V/cell |
-| Low battery | on | PASS | LANDING: battery 3.43 V/cell at or below the land threshold 3.5 V/cell |
+| Low battery | off | PASS | LANDING: battery 3.26 V/cell under load, below 3.4 V/cell for 1.0 s (limit 1 s) |
+| Low battery | on | PASS | LANDING: battery 3.26 V/cell under load, below 3.4 V/cell for 1.0 s (limit 1 s) |
 | Climb timeout | off | PASS | LANDING: climb timeout: target 0.5 m not reached within 10 s |
 | Climb timeout | on | PASS | LANDING: climb timeout: target 0.5 m not reached within 10 s |
 | Altitude above target + margin | off | PASS | LANDING: altitude 1.00 m is above target 0.5 m + 0.5 m (limit 1 m) (max 1.38 m) |

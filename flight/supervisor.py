@@ -32,7 +32,7 @@ from typing import Callable, Deque, Dict, List, Optional, Protocol, Sequence, Tu
 from . import envelope as E
 from .clock import Clock
 from .config import MODE_ALT_HOLD, MODE_LAND, FlightConfig, mode_name
-from .telemetry import LANDED_ON_GROUND, PupperReport, Telemetry
+from .telemetry import LANDED_ON_GROUND, PackState, PupperReport, Telemetry
 
 log = logging.getLogger("flight.supervisor")
 
@@ -119,6 +119,11 @@ class Supervisor:
         self.disarmed_at: Optional[float] = None
         self._connected_once = False
         self.telemetry_snapshot: Optional[Telemetry] = None
+        # the pack in use: mAh and armed time count from new_pack() or an FC reboot (D-bat-3)
+        self.pack_baseline_mah = 0.0  # until a person says "new pack", count everything the FC counted
+        self.pack_armed_s = 0.0
+        self._last_fc_used: Optional[float] = None
+        self._sag_since: Optional[float] = None
 
     # ================================================================ requests (any thread)
     def request_hop(self, height_m: float, hold_s: float) -> Reply:
@@ -187,6 +192,24 @@ class Supervisor:
             self._to(State.LANDED, "FAULT reset by a person on the ground")
             return Reply(True, "FAULT cleared; READY after the cooldown")
 
+    def new_pack(self) -> Reply:
+        """A person has fitted a fresh pack: count mAh and armed time from zero again. Ground only."""
+        with self.lock:
+            t = self.link.telemetry()
+            if t.armed is not False or self.state in SENDING_STATES | {State.WAIT_AUTHORITY, State.PASSIVE}:
+                return Reply(False, "won't reset the pack count: the drone is not reported disarmed on the ground")
+            self.pack_baseline_mah = t.battery_used_mah or 0.0
+            self.pack_armed_s = 0.0
+            self._event(f"new pack: counting from {self.pack_baseline_mah:.0f} mAh on the FC's counter")
+            rest = "" if t.battery_v is None else f" (resting at {t.battery_v / self.cfg.battery_cells:.2f} V/cell)"
+            return Reply(True, f"pack count reset{rest}; the resting-voltage check still applies before every hop")
+
+    def pack(self, now: Optional[float] = None) -> PackState:
+        t = self.telemetry_snapshot
+        used = None if t is None or t.battery_used_mah is None else max(0.0, t.battery_used_mah - self.pack_baseline_mah)
+        sag = 0.0 if self._sag_since is None else (now if now is not None else self.clock()) - self._sag_since
+        return PackState(used_mah=used, armed_s=self.pack_armed_s, sag_for_s=sag)
+
     # ================================================================ status
     def status(self) -> dict:
         with self.lock:
@@ -204,6 +227,8 @@ class Supervisor:
                 "altitude_source": None if t.altitude is None else t.altitude.source,
                 "battery_v": None if t.battery_v is None else round(t.battery_v, 2),
                 "battery_v_per_cell": None if t.battery_v is None else round(t.battery_v / self.cfg.battery_cells, 2),
+                "battery_current_a": None if t.battery_current_a is None else round(t.battery_current_a, 1),
+                "pack": self._pack_status(now),
                 "gps_healthy": E.gps_healthy(t, self.cfg),
                 "authority_on": E.authority_on(t, self.cfg),
                 "throttle_override": getattr(self.link, "last_throttle", None),
@@ -229,6 +254,7 @@ class Supervisor:
             self._last_tick = now
             t = self.link.telemetry()
             self.telemetry_snapshot = t
+            self._track_pack(t, now)
             try:
                 getattr(self, f"_tick_{self.state.value.lower()}")(t, now)
             except Exception as e:  # a bug must still end in LAND (airborne) or FAULT (ground)
@@ -361,7 +387,7 @@ class Supervisor:
             self._to_passive(why)
             return True
         reasons = E.inflight_reasons(t, self.cfg, target_m=self.height_m, takeoff_gps=self.takeoff_gps,
-                                     pupper=self.pupper, loop_period_s=self.last_period)
+                                     pupper=self.pupper, loop_period_s=self.last_period, pack=self.pack())
         if reasons:
             self._to_landing(reasons[0])
             return True
@@ -426,7 +452,31 @@ class Supervisor:
         worst = max((p for _, p in self._periods), default=None)
         return E.preflight_reasons(t, self.cfg, param_differences=self.param_differences,
                                    ground_altitudes=self._ground_window(t.now), pupper=self.pupper,
-                                   worst_loop_period_s=worst)
+                                   worst_loop_period_s=worst, pack=self.pack(t.now))
+
+    def _track_pack(self, t: Telemetry, now: float) -> None:
+        used = t.battery_used_mah
+        if used is not None:
+            if self._last_fc_used is not None and used < self._last_fc_used - 50.0:
+                self.pack_baseline_mah, self.pack_armed_s = 0.0, 0.0  # the FC rebooted: its counter starts again
+                self._event(f"the FC's mAh counter dropped ({self._last_fc_used:.0f} -> {used:.0f}): FC rebooted, "
+                            "counting the pack from zero")
+            self._last_fc_used = used
+        if t.armed and self.last_period is not None:
+            self.pack_armed_s += self.last_period
+        v = None if t.battery_v is None else t.battery_v / self.cfg.battery_cells
+        if v is not None and v < self.cfg.battery_sag_v_per_cell:
+            if self._sag_since is None:
+                self._sag_since = now
+        else:
+            self._sag_since = None
+
+    def _pack_status(self, now: float) -> dict:
+        p = self.pack(now)
+        return {"used_mah": None if p.used_mah is None else round(p.used_mah),
+                "land_mark_mah": round(self.cfg.battery_capacity_mah * self.cfg.battery_land_used_fraction),
+                "capacity_mah": self.cfg.battery_capacity_mah,
+                "armed_s": round(p.armed_s, 1), "max_armed_s": self.cfg.max_pack_armed_s}
 
     def _track_ground(self, t: Telemetry, now: float) -> None:
         if t.altitude is not None and t.altitude.age_s <= 1.0 and not t.armed:
