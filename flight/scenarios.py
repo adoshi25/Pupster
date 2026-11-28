@@ -38,9 +38,13 @@ class Outcome:
     sim: Optional[Sim] = None
 
 
+VEHICLE_DEFAULTS: Dict[str, object] = {}  # e.g. {"honor_heartbeat_interval": False}: every scenario at 1 Hz heartbeats
+
+
 def build(gps: bool, cfg: FlightConfig = DEFAULT, *, pupper_reports: bool = True, udp: bool = False,
           pilot: Optional[ScriptedPilot] = None, **vehicle_kw) -> Sim:
     """A Sim with a supervisor wired in, connected and READY, authority off at hand-off."""
+    vehicle_kw = {**VEHICLE_DEFAULTS, **vehicle_kw}
     sim = Sim(cfg, gps=gps, udp=udp, pilot=pilot or ScriptedPilot(authority=False), **vehicle_kw)
     safety = load_safety_list()
     golden = {k: v for k, v in sim.vehicle.params.items()}  # the fake's params are the golden file here
@@ -195,7 +199,7 @@ def mode_changed(gps: bool) -> Outcome:
     sim.pilot.at(sim.clock() + 2.0, "mode switch to LAND", lambda p: setattr(p, "mode", MODE_LAND))
     settle(sim)
     return finish("Mode changed by the pilot", sim, {
-        "PASSIVE": "STABILIZE" in reason,
+        "PASSIVE": "STABILIZE" in reason or "moved the mode switch" in reason,
         "supervisor never changed mode afterwards": [src for _, m, src in sim.vehicle.mode_changes][-1] != "mavlink",
     }, f"PASSIVE: {reason}")
 

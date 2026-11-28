@@ -199,6 +199,22 @@ def check_loop_timing(worst_period_s: Optional[float], cfg: FlightConfig) -> Rea
     return None
 
 
+def check_link_alive(t: Telemetry, cfg: FlightConfig) -> Reason:
+    """Is the link alive? Judged from the fast ATTITUDE stream, not the 1 Hz heartbeat (D-link-1)."""
+    r = _age("attitude (link liveness)", t.attitude_age, cfg.link_alive_max_age_s)
+    return None if r is None else "link dead: " + r
+
+
+def mode_switch_position(pwm: Optional[int]) -> Optional[int]:
+    """ArduPilot's flight-mode switch position 1-6 from the mode channel PWM (FLTMODE1..6 bands)."""
+    if pwm is None or pwm <= 0:
+        return None
+    for pos, top in enumerate((1230, 1360, 1490, 1620, 1749), start=1):
+        if pwm <= top:
+            return pos
+    return 6
+
+
 def check_telemetry_fresh(t: Telemetry, max_age: float, heartbeat_max_age: Optional[float] = None) -> Reason:
     """Every stream the hop needs is younger than max_age (the heartbeat: heartbeat_max_age)."""
     r = _age("heartbeat", t.heartbeat_age, max_age if heartbeat_max_age is None else heartbeat_max_age)
@@ -226,7 +242,7 @@ def preflight_reasons(t: Telemetry, cfg: FlightConfig, *, param_differences: Opt
         check_vehicle(t, cfg),
         check_firmware(t, cfg),
         check_params(param_differences),
-        check_telemetry_fresh(t, cfg.preflight_telemetry_max_age_s),
+        check_telemetry_fresh(t, cfg.preflight_telemetry_max_age_s, cfg.preflight_heartbeat_max_age_s),
         check_ekf(t, cfg, cfg.preflight_telemetry_max_age_s),
         check_baro(t, cfg, ground_altitudes),
         check_ground_altitude(t, cfg),
@@ -354,7 +370,8 @@ def inflight_reasons(t: Telemetry, cfg: FlightConfig, *, target_m: float, takeof
                      pupper: Optional[PupperReport], loop_period_s: Optional[float],
                      pack: Optional[PackState] = None) -> List[str]:
     """Every in-flight reason to LAND, in priority order. Empty list = keep going."""
-    stale = check_telemetry_fresh(t, cfg.flight_telemetry_max_age_s, cfg.flight_heartbeat_max_age_s)
+    stale = check_link_alive(t, cfg) or check_telemetry_fresh(t, cfg.flight_telemetry_max_age_s,
+                                                             cfg.flight_heartbeat_max_age_s)
     if stale:
         return [stale]  # nothing else can be trusted
     checks: Iterable[Reason] = (
@@ -372,11 +389,17 @@ def inflight_reasons(t: Telemetry, cfg: FlightConfig, *, target_m: float, takeof
     return [r for r in checks if r]
 
 
-def passive_reason(t: Telemetry, cfg: FlightConfig, allowed_modes: Sequence[int]) -> Reason:
-    """Pilot takeover: authority switch off, or a flight mode the supervisor didn't choose."""
+def passive_reason(t: Telemetry, cfg: FlightConfig, allowed_modes: Sequence[int],
+                   mode_switch_at_start: Optional[int] = None) -> Reason:
+    """Pilot takeover: authority switch off, the mode switch moved, or a flight mode the supervisor didn't choose."""
     on = authority_on(t, cfg)
     if on is False:
         return f"the safety pilot switched authority off (channel {cfg.authority_channel})"
+    if cfg.watch_mode_switch and mode_switch_at_start is not None:
+        now_pos = mode_switch_position(t.rc(cfg.mode_channel))
+        if now_pos is not None and now_pos != mode_switch_at_start:
+            return (f"the safety pilot moved the mode switch (channel {cfg.mode_channel}: position "
+                    f"{mode_switch_at_start} -> {now_pos})")
     if t.mode is not None and t.mode not in allowed_modes:
         allowed = ", ".join(mode_name(m) for m in allowed_modes)
         return f"flight mode changed to {mode_name(t.mode)} by someone else (supervisor expected {allowed})"
@@ -393,4 +416,4 @@ def check_hop_request(height_m: float, hold_s: float, cfg: FlightConfig) -> Reas
 
 
 __all__ = [n for n in dir() if n.startswith(("check_", "preflight", "inflight", "passive", "gps_", "authority",
-                                               "switch_", "per_cell"))] + ["AltitudeReading"]
+                                               "switch_", "per_cell", "mode_switch"))] + ["AltitudeReading"]

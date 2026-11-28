@@ -110,7 +110,7 @@ class FakeVehicle:
                  seed: int = 1, params: Optional[Dict[str, float]] = None, pilot: Optional[ScriptedPilot] = None,
                  battery_soc: float = 0.95, firmware: Tuple[int, int, int] = (4, 6, 2),
                  land_disarm_needs_min_throttle: bool = True, rc_failsafe_ignores_overrides: bool = False,
-                 r_internal: float = 0.06, mah_used: float = 0.0) -> None:
+                 r_internal: float = 0.06, mah_used: float = 0.0, honor_heartbeat_interval: bool = True) -> None:
         self.t, self.clock = transport, clock
         self.mav = mavlink.MAVLink(_W(transport), srcSystem=1, srcComponent=1)
         self.rx = mavlink.MAVLink(None)
@@ -120,6 +120,7 @@ class FakeVehicle:
         self.gps_enabled, self.wind = gps, wind_mps
         self.rng = random.Random(seed)
         self.firmware = firmware
+        self.honor_heartbeat_interval = honor_heartbeat_interval  # False: HEARTBEAT stays at 1 Hz whatever is asked (A28)
         self.land_disarm_needs_min_throttle = land_disarm_needs_min_throttle
         self.rc_failsafe_ignores_overrides = rc_failsafe_ignores_overrides
         # vehicle state
@@ -327,7 +328,8 @@ class FakeVehicle:
         elif cmd == mavlink.MAV_CMD_SET_MESSAGE_INTERVAL:
             name = next((n for n, i in _MSG_IDS.items() if i == int(m.param1)), None)
             if name:
-                self.rates[name] = 0.0 if m.param2 <= 0 else 1e6 / m.param2
+                if not (name == "HEARTBEAT" and not self.honor_heartbeat_interval):
+                    self.rates[name] = 0.0 if m.param2 <= 0 else 1e6 / m.param2
             self._ack(cmd, mavlink.MAV_RESULT_ACCEPTED if name else mavlink.MAV_RESULT_UNSUPPORTED)
         elif cmd == mavlink.MAV_CMD_REQUEST_MESSAGE and int(m.param1) == mavlink.MAVLINK_MSG_ID_AUTOPILOT_VERSION:
             maj, mn, pa = self.firmware

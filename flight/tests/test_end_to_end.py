@@ -28,6 +28,17 @@ def test_scenario(scenario, gps):
     assert out.passed, f"{out.name}: failed {failed}\n{out.summary}\n" + "\n".join(out.timeline[-40:])
 
 
+@pytest.mark.parametrize("gps", [False, True], ids=["gps_off", "gps_on"])
+@pytest.mark.parametrize("scenario", scenarios.SCENARIOS, ids=lambda s: s.__name__)
+def test_scenario_heartbeat_1hz(scenario, gps, monkeypatch):
+    """N3 / A28: the same scenarios when ArduPilot ignores the 4 Hz heartbeat request and stays at 1 Hz."""
+    monkeypatch.setattr(scenarios, "VEHICLE_DEFAULTS", {"honor_heartbeat_interval": False})
+    out = scenario(gps)
+    assert out.sim.vehicle.rates["HEARTBEAT"] == 1.0
+    failed = [k for k, v in out.checks.items() if not v]
+    assert out.passed, f"{out.name} @1 Hz: failed {failed}\n{out.summary}\n" + "\n".join(out.timeline[-40:])
+
+
 # ------------------------------------------------------------------ UDP loopback smoke tests
 def test_udp_full_hop_simulated_time():
     sim = scenarios.build(False, udp=True)

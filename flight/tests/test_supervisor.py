@@ -565,3 +565,24 @@ def test_supervisor_never_calls_termination_or_althold():
     src = inspect.getsource(sv)
     assert "flight_termination" not in src.replace('"flight_termination"', "")
     assert "set_mode(MODE_ALT_HOLD)" not in src and "21196" not in src
+
+
+def test_pilot_moving_mode_switch_is_passive_before_the_heartbeat_says_so():
+    r = Rig()
+    r.to_hold()
+    n = len(r.link.calls)
+    r.link.set(rc_channels=rc_with(5, 1000, base=r.link.t.rc_channels))  # heartbeat still says ALT_HOLD
+    r.tick()
+    assert r.sup.state == State.PASSIVE and "mode switch" in r.sup.passive_reason
+    assert r.link.kinds(n) == ["release"]
+
+
+def test_heartbeat_at_1hz_keeps_flying_attitude_stale_lands():
+    r = Rig()
+    r.to_hold()
+    r.link.set(heartbeat_age=1.4)
+    r.tick()
+    assert r.sup.state == State.HOLD
+    r.link.set(attitude_age=0.35)
+    r.tick()
+    assert r.sup.state == State.LANDING and "link dead" in r.sup.land_reason

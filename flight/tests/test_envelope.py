@@ -32,12 +32,12 @@ def test_good_snapshot_passes_every_inflight_check():
 
 
 # ------------------------------------------------------------------ ages
-@pytest.mark.parametrize("age, ok", [(0.5, True), (1.0, True), (1.01, False), (None, False)])
-def test_heartbeat_age(age, ok):
+@pytest.mark.parametrize("age, ok", [(0.5, True), (1.5, True), (1.51, False), (None, False)])
+def test_heartbeat_age(age, ok):  # preflight: 1 Hz heartbeats plus margin (D-link-1)
     r = E.check_heartbeat(good(heartbeat_age=age), CFG)
     assert (r is None) == ok
     if not ok:
-        assert "1 s" in r
+        assert "1.5 s" in r
 
 
 @pytest.mark.parametrize("age, ok", [(0.1, True), (0.3, True), (0.31, False)])
@@ -48,17 +48,47 @@ def test_inflight_freshness_limit(age, ok):
         assert "0.3 s" in r and "attitude" in r
 
 
-@pytest.mark.parametrize("age, ok", [(0.5, True), (0.6, True), (0.61, False)])
-def test_inflight_heartbeat_limit(age, ok):
+@pytest.mark.parametrize("age, ok", [(0.5, True), (1.2, True), (2.5, True), (2.51, False)])
+def test_inflight_heartbeat_limit(age, ok):  # 1 Hz heartbeats in flight are fine (D-link-1)
     t = good(armed=True, altitude=alt(0.5), heartbeat_age=age)
     r = E.inflight_reasons(t, CFG, target_m=0.5, takeoff_gps=None, pupper=None, loop_period_s=0.05)
     assert (r == []) == ok
     if not ok:
-        assert "0.6 s" in r[0]
+        assert "2.5 s" in r[0]
+
+
+@pytest.mark.parametrize("age, ok", [(0.05, True), (0.3, True), (0.31, False), (None, False)])
+def test_link_alive_from_attitude(age, ok):
+    r = E.check_link_alive(good(attitude_age=age), CFG)
+    assert (r is None) == ok
+    if not ok:
+        assert "link dead" in r and "0.3 s" in r
+
+
+def test_link_dead_short_circuits_inflight():
+    t = good(armed=True, altitude=alt(9.0), attitude_age=0.5, heartbeat_age=0.2)
+    reasons = E.inflight_reasons(t, CFG, target_m=0.5, takeoff_gps=None, pupper=None, loop_period_s=0.05)
+    assert len(reasons) == 1 and "link dead" in reasons[0]
+
+
+@pytest.mark.parametrize("pwm, pos", [(None, None), (0, None), (1000, 1), (1230, 1), (1231, 2), (1425, 3),
+                                      (1555, 4), (1700, 5), (1750, 6), (2000, 6)])
+def test_mode_switch_position(pwm, pos):
+    assert E.mode_switch_position(pwm) == pos
+
+
+def test_mode_switch_moved_is_passive():
+    from .helpers import rc_with
+    t = good(rc_channels=rc_with(7, 2000))
+    start = E.mode_switch_position(t.rc(CFG.mode_channel))
+    assert E.passive_reason(t, CFG, (2,), start) is None
+    moved = good(rc_channels=rc_with(5, 1000, base=t.rc_channels))
+    assert "moved the mode switch" in E.passive_reason(moved, CFG, (2,), start)
+    assert E.passive_reason(moved, CFG.with_(watch_mode_switch=False), (2,), start) is None
 
 
 def test_inflight_stale_telemetry_short_circuits():
-    t = good(armed=True, altitude=alt(9.0), heartbeat_age=0.7)
+    t = good(armed=True, altitude=alt(9.0), heartbeat_age=2.7)
     reasons = E.inflight_reasons(t, CFG, target_m=0.5, takeoff_gps=None, pupper=None, loop_period_s=0.05)
     assert len(reasons) == 1 and "stale" in reasons[0]
 

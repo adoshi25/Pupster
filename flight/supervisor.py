@@ -110,6 +110,7 @@ class Supervisor:
         self.request_at = 0.0
         self.saw_authority_off = False
         self.arm_sent_at: Optional[float] = None
+        self.mode_switch_at_start: Optional[int] = None  # mode switch position when authority went on
         self.takeoff_gps: Optional[Tuple[float, float]] = None
         self.hold_started: Optional[float] = None
         self.land_reason = ""
@@ -341,14 +342,16 @@ class Supervisor:
                 self._to(State.READY, self.last_outcome)
                 return
             self.arm_sent_at = None
+            self.mode_switch_at_start = E.mode_switch_position(t.rc(self.cfg.mode_channel))
             self._to(State.ARMING, "authority switched on freshly; preflight passed")
 
     def _tick_arming(self, t: Telemetry, now: float) -> None:
-        why = E.passive_reason(t, self.cfg, (MODE_ALT_HOLD,))
+        why = E.passive_reason(t, self.cfg, (MODE_ALT_HOLD,), self.mode_switch_at_start)
         if why:
             self._to_passive(why)
             return
-        stale = E.check_telemetry_fresh(t, self.cfg.preflight_telemetry_max_age_s)
+        stale = E.check_link_alive(t, self.cfg) or E.check_telemetry_fresh(
+            t, self.cfg.preflight_telemetry_max_age_s, self.cfg.preflight_heartbeat_max_age_s)
         if stale:
             self._to_landing(f"aborted while arming: {stale}")
             return
@@ -382,7 +385,7 @@ class Supervisor:
             self.last_outcome = "the drone disarmed in flight (kill switch or crash?); supervisor stopped"
             self._to(State.LANDED, self.last_outcome)
             return True
-        why = E.passive_reason(t, self.cfg, allowed_modes)
+        why = E.passive_reason(t, self.cfg, allowed_modes, self.mode_switch_at_start)
         if why:
             self._to_passive(why)
             return True
@@ -419,7 +422,7 @@ class Supervisor:
         if t.mode == MODE_LAND:
             self.land_confirmed = True
         allowed = (MODE_LAND,) if self.land_confirmed else (MODE_ALT_HOLD, MODE_LAND)
-        why = E.passive_reason(t, self.cfg, allowed)
+        why = E.passive_reason(t, self.cfg, allowed, self.mode_switch_at_start)
         if why:
             self._to_passive(why)
             return

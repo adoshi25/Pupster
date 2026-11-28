@@ -14,8 +14,8 @@ Every row has to be repeated in SITL and on the bench (PLAN.md steps 13 and 16).
 | Telemetry freeze | on | PASS | LANDING after 0.26 s: telemetry stale: battery is 0.32 s old (limit 0.3 s) |
 | Authority switched off mid-hold | off | PASS | PASSIVE (the safety pilot switched authority off (channel 7)); afterwards the supervisor sent only ['HEARTBEAT'] |
 | Authority switched off mid-hold | on | PASS | PASSIVE (the safety pilot switched authority off (channel 7)); afterwards the supervisor sent only ['HEARTBEAT'] |
-| Mode changed by the pilot | off | PASS | PASSIVE: flight mode changed to STABILIZE by someone else (supervisor expected ALT_HOLD) |
-| Mode changed by the pilot | on | PASS | PASSIVE: flight mode changed to STABILIZE by someone else (supervisor expected ALT_HOLD) |
+| Mode changed by the pilot | off | PASS | PASSIVE: the safety pilot moved the mode switch (channel 5: position 3 -> 1) |
+| Mode changed by the pilot | on | PASS | PASSIVE: the safety pilot moved the mode switch (channel 5: position 3 -> 1) |
 | Low battery | off | PASS | LANDING: battery 3.26 V/cell under load, below 3.4 V/cell for 1.0 s (limit 1 s) |
 | Low battery | on | PASS | LANDING: battery 3.26 V/cell under load, below 3.4 V/cell for 1.0 s (limit 1 s) |
 | Climb timeout | off | PASS | LANDING: climb timeout: target 0.5 m not reached within 10 s |
@@ -37,3 +37,10 @@ Every row has to be repeated in SITL and on the bench (PLAN.md steps 13 and 16).
 
 Checks on every run: never overrode a channel other than 3, never wrote a parameter, never forced
 arming, ended disarmed on the ground, never above the 1.5 m test ceiling.
+
+## Same scenarios with ArduPilot heartbeats at only 1 Hz (night 2, N3)
+
+`test_scenario_heartbeat_1hz` runs all 13 scenarios, GPS off and on, with the fake ignoring the 4 Hz
+heartbeat request (A28). All 26 pass: link liveness now comes from ATTITUDE (0.3 s limit) and the
+heartbeat has its own 2.5 s in-flight limit. The "mode changed by the pilot" row now goes PASSIVE on
+the mode-switch channel (RC_CHANNELS, 10 Hz) before the heartbeat reports the new mode.

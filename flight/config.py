@@ -83,7 +83,7 @@ class FlightConfig:
     loop_hz: float = 20.0  # PROPOSAL: supervisor loop rate (§4 says 20-50 Hz)
 
     # ------------------------------------------------------------- preflight (§6)
-    preflight_heartbeat_max_age_s: float = 1.0  # PROPOSAL: heartbeat younger than 1 s (§6)
+    preflight_heartbeat_max_age_s: float = 1.5  # PROPOSAL: heartbeat younger than 1.5 s: ArduPilot's default is 1 Hz (A28, D-link-1)
     preflight_telemetry_max_age_s: float = 1.0  # PROPOSAL: attitude/altitude/battery/EKF/RC younger than 1 s
     battery_cells: int = 6  # PROPOSAL: 6S assumed. CONFIRM ON THE BATTERY LABEL
     battery_rest_min_v_per_cell: float = 4.0  # PROPOSAL: a resting (disarmed) pack at or above 4.0 V/cell (~80%+ charged) to arm
@@ -95,8 +95,11 @@ class FlightConfig:
 
     # ------------------------------------------------------------- in flight (§6)
     flight_telemetry_max_age_s: float = 0.3  # PROPOSAL: LAND if telemetry is older than 0.3 s (§6)
-    flight_heartbeat_max_age_s: float = 0.6  # PROPOSAL: heartbeat (mode, armed) limit in flight; the link asks for 4 Hz
-    heartbeat_request_hz: float = 4.0  # PROPOSAL: ask ArduPilot for 4 Hz heartbeats (default 1 Hz; ASSUMPTIONS A28)
+    # Link liveness (D-link-1, A28): judged from a fast stream, not the heartbeat.
+    link_alive_max_age_s: float = 0.3  # PROPOSAL: ATTITUDE (asked for at 20 Hz, needs >= 10 Hz) older than 0.3 s = link dead -> LAND
+    flight_heartbeat_max_age_s: float = 2.5  # PROPOSAL: heartbeat (mode, armed) limit in flight: survives 1 Hz with a lost one
+    heartbeat_request_hz: float = 4.0  # PROPOSAL: still ask for 4 Hz (faster mode/armed news if ArduPilot honours it; nothing relies on it)
+    watch_mode_switch: bool = True  # PROPOSAL: the pilot moving the mode switch (RC_CHANNELS, 10 Hz) = PASSIVE at once
     altitude_margin_m: float = 0.5  # PROPOSAL: LAND above target + 0.5 m (§6)
     test_ceiling_m: float = 1.5  # PROPOSAL: absolute test ceiling; the tether caps the height here too
     max_tilt_deg: float = 30.0  # PROPOSAL: LAND above 30 degrees of tilt (§6); ANGLE_MAX should be 15-20
@@ -163,6 +166,10 @@ class FlightConfig:
             problems.append("battery_land_used_fraction must be in (0, 0.8]: landing on an emptier pack has no margin")
         if self.battery_capacity_mah * self.battery_land_used_fraction <= self.battery_hop_reserve_mah:
             problems.append("the battery land mark leaves no room for even one hop")
+        if not (0 < self.link_alive_max_age_s <= 0.5):
+            problems.append("link_alive_max_age_s must be in (0, 0.5] s")
+        if not (1.0 < self.flight_heartbeat_max_age_s <= 3.0):
+            problems.append("flight_heartbeat_max_age_s must be over 1 s (ArduPilot's default 1 Hz) and at most 3 s")
         if self.max_tilt_deg > 45:
             problems.append("max_tilt_deg over 45 is not a safety limit")
         if problems:
