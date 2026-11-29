@@ -68,4 +68,9 @@ The student decided the read-only steps can go ahead with props on, because the 
 ### Log
 - Step 1, safe setup: done (see above).
 - Step 2, code onto the Pi: done; 347 tests pass on the Pi.
-- Step 3, plug in the flight controller: waiting for the student.
+- Step 3, find the flight controller: done (read-only):
+  - device: `/dev/serial/by-id/usb-ArduPilot_RadiolinkF405_360034001151353235333332-if00` -> /dev/ttyACM0 (root:dialout, rw for the group);
+  - `pi` is in `dialout`, so no sudo is needed for the port;
+  - SURPRISE: the board already runs ArduPilot, not Betaflight. USB says manufacturer "ArduPilot", product "RadiolinkF405" (it came up first as "RadiolinkF405-BL", the ArduPilot bootloader, then as the app; USB id 1209:5741). CONTEXT.md said Betaflight. Step 4 will read the version;
+  - ModemManager is active. It can probe /dev/ttyACM* and get in the way of the port. Asked the student about disabling it;
+  - nothing has the port open (fuser empty).
