@@ -125,3 +125,13 @@ The student decided the read-only steps can go ahead with props on, because the 
   - `params/proposed.parm`: 23 changes against `live_lab1.parm`. The three channel lines (RC6_OPTION, RC7_OPTION, FLTMODE_CH) wait for the transmitter's switch layout.
   - Fake vehicle: FRAME_TYPE 18, MOT_PWM_TYPE 5, LOG_BACKEND_TYPE 2, FLTMODE4 2. 354 tests pass.
   - Note for loading: ARMING_SKIPCHK 0 turns every arming check on. With no compass fitted and COMPASS_ENABLE 0 the compass check should pass; if arming then complains about the compass, use 4 (skip compass only) and record it.
+- Inventory again, props OFF and battery IN (new `--props-off-battery-in` bench mode with its own checklist; read-only; nothing left running):
+  ```
+  sensors:   found gyro, accelerometer, barometer, rc receiver; not found compass, gps
+  GPS:       not detected (fix type 0, NO_GPS)
+  receiver:  16 channels, rssi 255: [1519, 1511, 1031, 1512, 1025, 1025, 1515, 1515]
+  ```
+  What it means:
+  - The receiver is powered from the battery, and works (SERIAL2 = RC input). ch3 throttle low at 1031, the other sticks centred, ch5 and ch6 low (ch6 = FLTMODE_CH, slot 1 = Stabilize).
+  - RSSI 255 means "unknown", so it isn't clear whether the transmitter was linked or the receiver was sending held values. Asked the student.
+  - GPS still not detected with the battery in, although SERIAL5 is set to GPS. Either none is fitted or it isn't wired to that port. Asked the student.
