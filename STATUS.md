@@ -1,0 +1,71 @@
+# Status (Flying Pupper flight software)
+
+Updated 2026-11-28 during the night-2 run. Details: `PROGRESS.md` (milestones), `DECISIONS.md`, `ASSUMPTIONS.md`.
+
+## Drone battery
+5200 mAh 100C 6S (22.2 V), confirmed by the student. It replaced the 2200 mAh guess everywhere:
+- `flight_stack/flight/config.py`;
+- the fake vehicle's pack;
+- `flight/params/safety_params.yaml`;
+- the three test cards in `flight_stack/docs/`.
+
+Supervisor rules (proposals):
+- arm at 4.0 V/cell or more, resting;
+- land at 70% used (3640 mAh), or under 3.5 V/cell under load for more than 1 s, or at 3.3 V/cell;
+- at most 180 s armed per pack;
+- a hop needs 200 mAh and 30 s of pack time left.
+
+ArduPilot backup: LOW_MAH 1300, CRT_MAH 780, ARM_MAH 1700, sag-compensated voltage failsafes.
+
+Estimate: 4.9 to 5.5 min of hover to the land mark. A 3 s hop is about 90 mAh and 8 s armed.
+
+## Tests (all passing)
+- flight_stack: 347 tests. 26/26 end-to-end scenario runs, plus all 26 again with 1 Hz heartbeats.
+- gemini_pupper_work: `lab/test.py robot` 36/36, `robot/test_flight_tools.py` 42/42.
+
+## Done tonight
+- N1 baseline.
+- N2 battery (now for the 5200 pack).
+- N3 link liveness.
+- N4 serial transport.
+- N5 part 1: Pupper battery check in `hop`.
+- N6 flight pose research.
+- N7 test cards.
+- SITL Copter-4.7.3 built (not yet used).
+
+## Not done yet
+- N5 part 2: `stop.sh` lands first or refuses; regenerate the integration patches.
+- N8 Gemini safety points.
+- N9 SITL runs and the assumption review.
+- MORNING_REPORT_2.
+
+## Before connecting hardware
+Only with the student present and OK. Name the port; nothing scans for one.
+1. Check the pack label matches (5200 mAh, 6S).
+2. Props off, drone battery unplugged, flight controller on USB:
+   `cd flight_stack && .venv/bin/python -m flight.hw.inventory --port <port> --props-off-battery-unplugged`
+   (pyserial is installed now). It sends only whitelisted read requests.
+
+## Lab session 1 (2026-11-28, student present; LAB_PLAN.md)
+Setup as reported by the student:
+- props are ON;
+- the drone battery is unplugged, so the ESCs are unpowered and nothing can spin;
+- Pupper is on its stand, legs off the ground;
+- the handheld transmitter is not here.
+
+The student decided the read-only steps can go ahead with props on, because the battery is unplugged. Props come off before anything that powers the ESCs, writes to the flight controller, or tests motors.
+
+### Verified facts
+- Pupper's Pi: `pi@10.5.6.36` (also `pupper7.local`).
+  - hostname pupper7, aarch64, Python 3.11.2, 86 GB free on /;
+  - Python venv available (no sudo needed);
+  - SSH works with the laptop's ed25519 key, installed this session; the password is not stored anywhere.
+- `~/flight_stack` on the Pi:
+  - copied from the laptop without .venv, caches or .git;
+  - `.venv` holds pymavlink, pyserial 3.5, PyYAML and pytest (pip went through some network retries but finished);
+  - tests on the Pi: 347 passed, same as the laptop.
+
+### Log
+- Step 1, safe setup: done (see above).
+- Step 2, code onto the Pi: done; 347 tests pass on the Pi.
+- Step 3, plug in the flight controller: waiting for the student.
