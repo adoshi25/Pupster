@@ -44,7 +44,7 @@ class FlightConfig:
     heartbeat_hz: float = 2.0  # PROPOSAL: GCS heartbeat rate; well inside FS_GCS_TIMEOUT
     expected_vehicle_type: int = 2  # PROPOSAL: MAV_TYPE_QUADROTOR
     expected_autopilot: int = 3  # PROPOSAL: MAV_AUTOPILOT_ARDUPILOTMEGA
-    expected_firmware_prefix: Tuple[int, int] = (4, 6)  # PROPOSAL: ArduCopter major.minor the golden params were made on
+    expected_firmware_prefix: Tuple[int, int] = (4, 7)  # PROPOSAL: the board runs ArduCopter 4.7.3 (inventory, lab 1); golden params get made on it
 
     # ------------------------------------------------------------- RC channels (1-based)
     throttle_channel: int = 3  # PROPOSAL: ArduPilot default RCMAP_THROTTLE

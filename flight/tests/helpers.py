@@ -15,7 +15,7 @@ def good(**changes) -> Telemetry:
     """A healthy, disarmed drone on the ground in ALT_HOLD, no GPS."""
     t = Telemetry(
         now=NOW, heartbeat_age=0.1, vehicle_type=2, autopilot=3, mode=MODE_ALT_HOLD, armed=False,
-        firmware=(4, 6, 2), roll_rad=0.0, pitch_rad=0.0, attitude_age=0.05,
+        firmware=(4, 7, 3), roll_rad=0.0, pitch_rad=0.0, attitude_age=0.05,
         altitude=AltitudeReading(0.0, "global_position_int.relative_alt", 0.05), climb_mps=0.0, climb_age=0.05,
         battery_v=24.6, battery_used_mah=0.0, battery_age=0.1, rc_channels=RC_GOOD, rc_age=0.05,
         rc_receiver_healthy=True, ekf_flags=EKF_ATTITUDE | EKF_VELOCITY_VERT | EKF_POS_VERT_ABS, ekf_age=0.1,

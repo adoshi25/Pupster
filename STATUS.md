@@ -74,3 +74,25 @@ The student decided the read-only steps can go ahead with props on, because the 
   - SURPRISE: the board already runs ArduPilot, not Betaflight. USB says manufacturer "ArduPilot", product "RadiolinkF405" (it came up first as "RadiolinkF405-BL", the ArduPilot bootloader, then as the app; USB id 1209:5741). CONTEXT.md said Betaflight. Step 4 will read the version;
   - ModemManager is active. It can probe /dev/ttyACM* and get in the way of the port. Asked the student about disabling it;
   - nothing has the port open (fuser empty).
+- Step 4, inventory: done (read-only, 4 whitelisted requests, run on the Pi; ModemManager was still active and didn't get in the way). Full report:
+  ```
+  firmware:  ArduPilot 4.7.3
+  board:     board id 1417 (ArduPilot APJ id; RadiolinkF405 expected)
+  sensors:   found gyro, accelerometer, barometer; not found compass, gps, rc receiver
+  GPS:       not detected (fix type 0, NO_GPS)
+  receiver:  no RC channels (receiver not bound / not connected?)
+  ```
+  What it means:
+  - 1417 = AP_HW_RadiolinkF405 (Tools/AP_Bootloader/board_types.txt), so the right board and build;
+  - 4.7.3 is the latest stable and the same release as the SITL built tonight;
+  - no compass is expected (hwdef: no built-in compass, ALLOW_ARM_NO_COMPASS);
+  - GPS and receiver "not found" are INCONCLUSIVE: with the battery unplugged, a GPS or receiver fed from the BEC may simply be unpowered, and the handheld transmitter isn't here.
+  - Code change: `expected_firmware_prefix` (4, 6) -> (4, 7) to match the board (the fake and tests too); 347 tests pass.
+- Step 5, Betaflight backup: not applicable, the board already runs ArduPilot.
+- Step 6, flash: not needed (already the latest stable ArduCopter).
+
+### Open questions
+- Who flashed ArduPilot, and what parameters are on it now? A read-only parameter dump would show them; that needs the student's OK.
+- Is there a GPS at all? Re-run the inventory with the battery in, props OFF.
+- Receiver: which protocol and port? Check with the transmitter here and the battery in, props OFF.
+- ModemManager is still active on the Pi; the student decides whether to disable it.

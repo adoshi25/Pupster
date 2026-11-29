@@ -38,7 +38,7 @@ def test_telemetry_streams_and_identity():
     gcs(sim, 2.0)
     t = sim.link.telemetry()
     assert t.vehicle_type == 2 and t.autopilot == 3 and t.mode == MODE_ALT_HOLD and t.armed is False
-    assert t.firmware == (4, 6, 2)
+    assert t.firmware == (4, 7, 3)
     assert t.heartbeat_age <= 0.25 + 1e-6  # 4 Hz after the request
     assert t.attitude_age <= 0.06 and t.rc_age <= 0.11 and t.ekf_age <= 0.21
     assert t.landed_state == 1  # EXTENDED_SYS_STATE only after it was requested

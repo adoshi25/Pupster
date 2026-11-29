@@ -98,8 +98,8 @@ def test_vehicle_and_firmware():
     assert E.check_vehicle(good(), CFG) is None
     assert "expected 2" in E.check_vehicle(good(vehicle_type=1), CFG)
     assert "expected 3" in E.check_vehicle(good(autopilot=12), CFG)
-    assert E.check_firmware(good(firmware=(4, 6, 0)), CFG) is None
-    assert "4.6" in E.check_firmware(good(firmware=(4, 5, 7)), CFG)
+    assert E.check_firmware(good(firmware=(4, 7, 3)), CFG) is None  # what the board runs (lab 1 inventory)
+    assert "4.7" in E.check_firmware(good(firmware=(4, 6, 2)), CFG)
     assert "unknown" in E.check_firmware(good(firmware=None), CFG)
 
 

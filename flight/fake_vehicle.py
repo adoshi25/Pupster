@@ -108,7 +108,7 @@ class FakeVehicle:
 
     def __init__(self, transport: Transport, clock: Clock, *, gps: bool = False, wind_mps: Tuple[float, float] = (0, 0),
                  seed: int = 1, params: Optional[Dict[str, float]] = None, pilot: Optional[ScriptedPilot] = None,
-                 battery_soc: float = 0.95, firmware: Tuple[int, int, int] = (4, 6, 2),
+                 battery_soc: float = 0.95, firmware: Tuple[int, int, int] = (4, 7, 3),
                  land_disarm_needs_min_throttle: bool = True, rc_failsafe_ignores_overrides: bool = False,
                  r_internal: float = 0.025, mah_used: float = 0.0, honor_heartbeat_interval: bool = True) -> None:
         self.t, self.clock = transport, clock
