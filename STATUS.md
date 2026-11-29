@@ -92,7 +92,24 @@ The student decided the read-only steps can go ahead with props on, because the 
 - Step 6, flash: not needed (already the latest stable ArduCopter).
 
 ### Open questions
-- Who flashed ArduPilot, and what parameters are on it now? A read-only parameter dump would show them; that needs the student's OK.
 - Is there a GPS at all? Re-run the inventory with the battery in, props OFF.
 - Receiver: which protocol and port? Check with the transmitter here and the battery in, props OFF.
 - ModemManager is still active on the Pi; the student decides whether to disable it.
+- Read-only parameter dump (student OK): `python -m flight.hw.param_dump`, a new tool. It sends only PARAM_REQUEST_LIST/READ (guarded writer), as sysid 254, with no heartbeat. Got 1100 of 1100 parameters from one request; saved to `params/live_lab1.parm`; nothing left running, port free.
+  Someone has already set this board up partly:
+  - battery: BATT_CAPACITY 5200, LOW/CRT_VOLT 21.0/20.4, both actions Land, BATT_MONITOR 4 (analog V+I);
+  - GCS sysid: MAV_GCS_SYSID 255;
+  - logs: STAT_FLTTIME 41 s total, 21 boots.
+  Findings that matter:
+  - Mode switch on channel 6 (FLTMODE_CH 6), not 5. FLTMODE1 Stabilize, FLTMODE6 AltHold, no Land position yet. The supervisor's config assumes mode ch5 / kill ch6 / authority ch7, so channel use has to be settled with the transmitter in hand before any of it is set.
+  - FRAME_TYPE 18 = BetaFlightX motor order (we proposed 1 = X). 18 is probably right for a converted Betaflight quad with a 4-in-1 ESC. Keep it and confirm with the props-off motor test; don't switch to 1 blindly.
+  - MOT_PWM_TYPE 5 = DShot300 (we proposed 6 = DShot600). Either works; leave it unless there's a reason.
+  - Logging is OFF (LOG_BACKEND_TYPE 0), and ARMING_SKIPCHK 1028 skips the compass (bit 2) and logging-available (bit 10) checks. Propose LOG_BACKEND_TYPE 2 (onboard flash) and ARMING_SKIPCHK 4 (compass only).
+  - Serial ports: SERIAL2 = RC input (23); SERIAL5 = GPS (5) with GPS1_TYPE 1 (auto); SERIAL3 = ESC telemetry (16); SERIAL1 = DisplayPort (42). So a GPS is probably fitted, and was unpowered with the battery out.
+  - Not set up yet, as expected: no authority (RC_OPTION 46) or kill (31) switch, RC_OVERRIDE_TIME 3 (default), GCS failsafe off, radio failsafe = 1 (RTL/land default; we propose 3 = always Land), fence off, battery mAh failsafes 0, BATT_FS_VOLTSRC 0, BATT_ARM_* 0.
+  - 4.7 renames and units, to fix in safety_params.yaml before writing proposed.parm:
+    - ANGLE_MAX is now ATC_ANGLE_MAX in degrees (live 30; proposal 15-20);
+    - PILOT_SPD_UP is in m/s (live 2.5 = our 250 cm/s, so equal);
+    - LAND_SPD_MS is in m/s (live 0.5; we propose 0.35);
+    - ARMING_CHECK is now ARMING_SKIPCHK (inverted);
+    - AFS_ENABLE doesn't exist in this build (Advanced Failsafe not compiled in), so MAV flight termination isn't available (A19).
