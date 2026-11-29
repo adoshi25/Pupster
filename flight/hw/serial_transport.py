@@ -21,8 +21,9 @@ from __future__ import annotations
 from typing import Callable, Optional
 
 BENCH = "bench"
+BENCH_POWERED = "bench-powered"  # props off, drone battery IN (ESCs, GPS and receiver powered)
 SUPERVISED_FLIGHT_TEST = "supervised-flight-test"
-MODES = (BENCH, SUPERVISED_FLIGHT_TEST)
+MODES = (BENCH, BENCH_POWERED, SUPERVISED_FLIGHT_TEST)
 
 CHECKLISTS = {
     BENCH: (
@@ -31,6 +32,13 @@ CHECKLISTS = {
         "  [ ] props are OFF (all four)",
         "  [ ] the drone battery is UNPLUGGED (the FC runs from USB only)",
         "  [ ] nobody is running coding agents on Pupper's Pi with a drone battery connected",
+    ),
+    BENCH_POWERED: (
+        "HARDWARE: opening a real flight-controller port (bench, drone battery IN, props OFF)",
+        "  [ ] the student said OK to this, right now",
+        "  [ ] props are OFF (all four), checked again since the battery went in",
+        "  [ ] someone can pull the battery plug at once; kill switch in reach if the transmitter is on",
+        "  [ ] this program only reads; nothing arms, tests motors or writes parameters",
     ),
     SUPERVISED_FLIGHT_TEST: (
         "HARDWARE: opening a real flight-controller port for a SUPERVISED FLIGHT TEST",

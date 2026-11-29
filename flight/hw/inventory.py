@@ -297,20 +297,24 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Read-only flight controller inventory. Props OFF, battery unplugged.")
     ap.add_argument("--port", required=True, help="serial port, e.g. /dev/ttyACM0 or COM5 (never auto-detected)")
     ap.add_argument("--baud", type=int, default=115200)
-    ap.add_argument("--props-off-battery-unplugged", action="store_true",
-                    help="required: confirms the props are off and the drone battery is unplugged")
+    bench = ap.add_mutually_exclusive_group()
+    bench.add_argument("--props-off-battery-unplugged", action="store_true",
+                       help="confirms the props are off and the drone battery is unplugged")
+    bench.add_argument("--props-off-battery-in", action="store_true",
+                       help="confirms the props are off with the drone battery IN (to see a GPS/receiver fed from it)")
     args = ap.parse_args(argv)
-    if not args.props_off_battery_unplugged:
-        print("refused: pass --props-off-battery-unplugged once the props are OFF and the drone battery is unplugged")
+    if not (args.props_off_battery_unplugged or args.props_off_battery_in):
+        print("refused: pass --props-off-battery-unplugged (or --props-off-battery-in) once the props are OFF")
         return 2
     try:
         import serial  # noqa: F401  (pyserial)
     except ImportError:
         print("pyserial is not installed: .venv/bin/pip install pyserial")
         return 2
-    from .serial_transport import BENCH, open_serial
+    from .serial_transport import BENCH, BENCH_POWERED, open_serial
 
-    with open_serial(args.port, args.baud, hardware=BENCH, timeout=0.05) as port:
+    mode = BENCH_POWERED if args.props_off_battery_in else BENCH
+    with open_serial(args.port, args.baud, hardware=mode, timeout=0.05) as port:
         log: List[str] = []
         inv = take_inventory(port, log=log)
     print(inv.text())

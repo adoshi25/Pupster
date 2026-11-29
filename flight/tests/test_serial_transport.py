@@ -113,3 +113,25 @@ def test_service_cli_serial_needs_a_hardware_flag(capsys):
     with pytest.raises(SystemExit):
         service.main(["--serial", "/dev/ttyACM0"])
     assert "--props-off-battery-unplugged" in capsys.readouterr().err
+
+
+def test_inventory_cli_battery_in_mode(monkeypatch):
+    from flight.hw.serial_transport import BENCH_POWERED
+    seen = {}
+
+    class Port:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_open(port, baud, hardware=None, timeout=0.0, **kw):
+        seen["hardware"] = hardware
+        return Port()
+
+    monkeypatch.setattr("flight.hw.serial_transport.open_serial", fake_open)
+    monkeypatch.setattr(inventory, "take_inventory", lambda port, log: inventory.Inventory(notes=["fake"]))
+    assert inventory.main(["--port", "/dev/ttyACM0", "--props-off-battery-in"]) == 0
+    assert seen["hardware"] == BENCH_POWERED
+    assert "props are OFF" in checklist(BENCH_POWERED) and "battery IN" in checklist(BENCH_POWERED)
