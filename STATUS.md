@@ -113,3 +113,15 @@ The student decided the read-only steps can go ahead with props on, because the 
     - LAND_SPD_MS is in m/s (live 0.5; we propose 0.35);
     - ARMING_CHECK is now ARMING_SKIPCHK (inverted);
     - AFS_ENABLE doesn't exist in this build (Advanced Failsafe not compiled in), so MAV flight termination isn't available (A19).
+- Option 1, proposed parameters (laptop only, nothing sent to the board):
+  - `safety_params.yaml` fixed for 4.7.3 and for what's on the board:
+    - ATC_ANGLE_MAX 20 deg (renamed from ANGLE_MAX, now in degrees);
+    - FRAME_TYPE 18 and MOT_PWM_TYPE 5, kept as on the board (confirm with the motor test);
+    - AFS_ENABLE optional (not in this build);
+    - new LOG_BACKEND_TYPE 2;
+    - new FLTMODE4 = AltHold, because a 3-position switch's middle (~1500 us) falls in slot 4;
+    - the RC6/RC7/FLTMODE_CH entries are marked CHANNEL LAYOUT NOT SETTLED.
+  - New `python -m flight.params.propose <live.parm> <out.parm>`. It writes the safety-list values that differ from the live dump, in the firmware's own names and units, with the live value and the reason above each line.
+  - `params/proposed.parm`: 23 changes against `live_lab1.parm`. The three channel lines (RC6_OPTION, RC7_OPTION, FLTMODE_CH) wait for the transmitter's switch layout.
+  - Fake vehicle: FRAME_TYPE 18, MOT_PWM_TYPE 5, LOG_BACKEND_TYPE 2, FLTMODE4 2. 354 tests pass.
+  - Note for loading: ARMING_SKIPCHK 0 turns every arming check on. With no compass fitted and COMPASS_ENABLE 0 the compass check should pass; if arming then complains about the compass, use 4 (skip compass only) and record it.

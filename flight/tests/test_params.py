@@ -96,3 +96,16 @@ def test_cli(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "safety-critical differences: 1" in out and "FS_GCS_ENABLE: live 1 (golden 5)" in out
     assert main([str(g), str(g)]) == 0
+
+
+def test_propose_uses_the_firmwares_names_and_units(tmp_path):
+    from flight.params.propose import proposals, render
+    from flight.params.check import parse_param_text
+    live = {"PILOT_SPD_UP": 2.5, "LAND_SPD_MS": 0.5, "ATC_ANGLE_MAX": 30.0, "RC_OVERRIDE_TIME": 3.0}
+    changes, notes = proposals(live, load_safety_list())
+    got = {n: w for n, _, w, _ in changes}
+    assert got["LAND_SPD_MS"] == 0.35 and got["ATC_ANGLE_MAX"] == 20 and got["RC_OVERRIDE_TIME"] == 1.0
+    assert "PILOT_SPD_UP" not in got  # 2.5 m/s already equals the proposal
+    assert any("AFS_ENABLE" in n and "optional" in n for n in notes)
+    text = render(changes, notes, "live.parm")
+    assert parse_param_text(text)["LAND_SPD_MS"] == 0.35

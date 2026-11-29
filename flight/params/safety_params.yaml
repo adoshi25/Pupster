@@ -23,17 +23,17 @@
   value: 46
   reason: Authority switch, RC Override Enable. ArduPilot ignores the Pi unless the pilot allows it.
   doc: https://ardupilot.org/copter/docs/common-auxiliary-functions.html
-  verify: Channel 7 is a proposal (match the transmitter). Verify the name for the installed version.
+  verify: CHANNEL LAYOUT NOT SETTLED (the board has FLTMODE_CH 6; settle with the transmitter in hand and keep config.py's mode/kill/authority channels equal). Channel 7 is a proposal (match the transmitter). Verify the name for the installed version.
 - name: RC6_OPTION
   value: 31
   reason: Kill switch, Motor Emergency Stop (or 165 Arm/Emergency Stop, a team choice).
   doc: https://ardupilot.org/copter/docs/common-auxiliary-functions.html
-  verify: Channel 6 is a proposal. Verify the name for the installed version.
+  verify: CHANNEL LAYOUT NOT SETTLED (the board has FLTMODE_CH 6; settle with the transmitter in hand and keep config.py's mode/kill/authority channels equal). Channel 6 is a proposal. Verify the name for the installed version.
 - name: FLTMODE_CH
   value: 5
   reason: The pilot's flight mode switch; the supervisor never overrides it.
   doc: https://ardupilot.org/copter/docs/flight-modes.html
-  verify: Verify the name for the installed version.
+  verify: CHANNEL LAYOUT NOT SETTLED (the board has FLTMODE_CH 6; settle with the transmitter in hand and keep config.py's mode/kill/authority channels equal). Verify the name for the installed version.
 - name: FLTMODE1
   value: 0
   reason: Mode switch low = Stabilize.
@@ -41,9 +41,14 @@
   verify: Verify the name for the installed version.
 - name: FLTMODE3
   value: 2
-  reason: Mode switch middle = AltHold (the hop mode).
+  reason: Mode switch middle = AltHold (the hop mode); slot 3 or 4 depending on the switch PWM, so both are set.
   doc: https://ardupilot.org/copter/docs/flight-modes.html
   verify: Which FLTMODEn the middle position lands on depends on the switch PWM. Verify on the bench. Verify the name for the installed version.
+- name: FLTMODE4
+  value: 2
+  reason: Also AltHold. A 3-position switch's middle (~1500 us) falls in slot 4 (1491-1620 us), not slot 3, so slots 3 and 4 both get AltHold.
+  doc: https://ardupilot.org/copter/docs/flight-modes.html
+  verify: Check which slot the middle position shows in the ground station. Verify the name for the installed version.
 - name: FLTMODE6
   value: 9
   reason: Mode switch high = Land.
@@ -160,7 +165,7 @@
   alt_name: LAND_SPD_MS
   value: 35
   alt_value: 0.35
-  reason: Slow final descent in LAND (cm/s).
+  reason: Slow final descent in LAND, 0.35 m/s (old LAND_SPEED 35 cm/s; 4.7's LAND_SPD_MS is in m/s).
   doc: https://ardupilot.org/copter/docs/land-mode.html
   verify: Renamed LAND_SPD_MS (m/s) in newer releases. Verify the name for the installed version.
 - name: LAND_REPOSITION
@@ -169,10 +174,12 @@
   doc: https://ardupilot.org/copter/docs/land-mode.html
   verify: Verify the name for the installed version.
 - name: ANGLE_MAX
+  alt_name: ATC_ANGLE_MAX
   value: 2000
-  reason: Lean angle limited to 20 degrees (centidegrees). The supervisor lands at 30.
+  alt_value: 20
+  reason: Max lean the pilot can command, 20 degrees (live 30). Keeps corrections gentle with Pupper hanging below; the supervisor lands above 30.
   doc: https://ardupilot.org/copter/docs/parameters.html
-  verify: Verify the name and units for the installed version. Verify the name for the installed version.
+  verify: In 4.7.3 it is ATC_ANGLE_MAX in degrees (AC_AttitudeControl.cpp, range 10-80); older ANGLE_MAX was centidegrees. Verify the name for the installed version.
 - name: ARMING_CHECK
   alt_name: ARMING_SKIPCHK
   value: 1
@@ -191,18 +198,23 @@
   doc: https://ardupilot.org/copter/docs/frame-type-configuration.html
   verify: Verify the name for the installed version.
 - name: FRAME_TYPE
-  value: 1
-  reason: X.
+  value: 18
+  reason: BetaFlightX motor order, as already set on the board (lab 1 dump); usual for a quad converted from Betaflight with a 4-in-1 ESC. Confirm with the props-off motor order test before flying; change only if that test says so.
   doc: https://ardupilot.org/copter/docs/frame-type-configuration.html
-  verify: Verify the name for the installed version.
+  verify: Verify with the motor test (props off). Verify the name for the installed version.
 - name: MOT_PWM_TYPE
-  value: 6
-  reason: DShot600 to the Flycolor 4-in-1 ESC (a proposal; DShot300 = 5).
+  value: 5
+  reason: DShot300, as already set on the board (lab 1 dump). Fine for this ESC; no reason to change before the first hover.
   doc: https://ardupilot.org/copter/docs/common-dshot-escs.html
   verify: Check the ESC's supported DShot rate. Verify the name for the installed version.
 - name: AFS_ENABLE
   value: 0
-  reason: Advanced Failsafe off, so flight termination is impossible unless the team decides otherwise in writing.
-  doc: https://ardupilot.org/copter/docs/advanced-failsafe-configuration.html
-  verify: The parameter may not exist if AFS isn't compiled into the F405 build. Then it's simply absent. Verify the name for the installed version.
   optional: true
+  reason: Advanced Failsafe stays off. The lab 1 dump has no AFS_ parameters at all, so AFS isn't compiled into this 4.7.3 RadiolinkF405 build and MAVLink flight termination isn't available (A19).
+  doc: https://ardupilot.org/copter/docs/advanced-failsafe-configuration.html
+  verify: Absent on this build (lab 1). Verify the name for the installed version.
+- name: LOG_BACKEND_TYPE
+  value: 2
+  reason: Log to the board's onboard flash (Block). It was 0 (no logs) on the board. Every hover and hop needs a .bin log for tuning and for checking what happened.
+  doc: https://ardupilot.org/copter/docs/common-downloading-and-analyzing-data-logs-in-mission-planner.html
+  verify: Bitmask 0 File, 1 MAVLink, 2 Block (AP_Logger.cpp, 4.7.3). Verify the name for the installed version.
