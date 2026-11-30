@@ -106,6 +106,12 @@ async def flight_tools() -> None:
         check("flight_status reads the supervisor's state in words", res.ok and "READY" in res.message
               and "disarmed" in res.message and "24.6 V" in res.message, f"got {res}")
         check("... and is read-only", all(c[0] == "status" for c in fake.calls), f"calls {fake.calls}")
+        fake.state.update(state="LANDING", pilot_action="on the ground 4 s but ArduPilot hasn't detected the landing "
+                          "(wind or a slope?) and refuses a disarm: pilot, KILL switch to stop the motors")
+        res = await tools.call(rig.ts, "flight_status", {})
+        check("flight_status reads out a pilot action first thing after the state (D-land-1)",
+              "Safety pilot, act now" in res.message and "KILL switch" in res.message, f"got {res}")
+        fake.state.update(state="READY", pilot_action=None)
 
         res = await tools.call(rig.ts, "hop", {"height": "1.0", "hold_seconds": 3})
         check("a height outside the enum is refused by the registry, listing 0.5", not res.ok and "0.5" in res.message,

@@ -149,6 +149,8 @@ def _status_words(s: dict) -> str:
     if s.get("cooldown_s_left"):
         parts.append(f"cooling down, {s['cooldown_s_left']:.0f} s left")
     text = ", ".join(parts) + "."
+    if s.get("pilot_action"):
+        text += f" Safety pilot, act now: {s['pilot_action']}."
     if s.get("passive_reason"):
         text += f" The safety pilot has control: {s['passive_reason']}."
     if s.get("fault_reason"):
