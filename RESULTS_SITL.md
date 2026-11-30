@@ -6,119 +6,86 @@ are SIM_ parameters. Same rows and layout as `RESULTS.md` (the fake vehicle).
 
 | Scenario | GPS | Result | What happened |
 |---|---|---|---|
-| Full hop: 0.5 m, hold 3 s, land, disarm | off | PASS | peak 0.71 m, held 3.0 s, landed and disarmed (hold of 3 s done) |
-| Full hop: 0.5 m, hold 3 s, land, disarm | on | PASS | peak 0.72 m, held 3.0 s, landed and disarmed (hold of 3 s done) |
-| Supervisor killed mid-hold | off | PASS | override released after 0.81 s; GCS failsafe LAND after 2.01 s (text seen: True) |
-| Supervisor killed mid-hold | on | PASS | override released after 0.74 s; GCS failsafe LAND after 2.01 s (text seen: True) |
-| Telemetry freeze | off | PASS | LANDING after 0.33 s: link dead: attitude (link liveness) is 0.32 s old (limit 0.3 s) |
-| Telemetry freeze | on | PASS | LANDING after 0.30 s: link dead: attitude (link liveness) is 0.30 s old (limit 0.3 s) |
-| Authority switched off mid-hold | off | PASS | PASSIVE (the safety pilot switched authority off (channel 7)); pilot's throttle back after 0.14 s; afterwards the supervisor sent only ['HEARTBEAT'] |
-| Authority switched off mid-hold | on | PASS | PASSIVE (the safety pilot switched authority off (channel 7)); pilot's throttle back after 0.13 s; afterwards the supervisor sent only ['HEARTBEAT'] |
+| Full hop: 0.5 m, hold 3 s, land, disarm | off | PASS | peak 0.72 m, hold began at 0.55 m, held 3.0 s, landed and disarmed (hold of 3 s done) |
+| Full hop: 0.5 m, hold 3 s, land, disarm | on | PASS | peak 0.72 m, hold began at 0.44 m, held 3.0 s, landed and disarmed (hold of 3 s done) |
+| Supervisor killed mid-hold | off | PASS | override released after 0.86 s; GCS failsafe LAND after 2.12 s (text seen: True) |
+| Supervisor killed mid-hold | on | PASS | override released after 1.02 s; GCS failsafe LAND after 2.21 s (text seen: True) |
+| Telemetry freeze | off | PASS | LANDING after 0.28 s: link dead: attitude (link liveness) is 0.31 s old (limit 0.3 s) |
+| Telemetry freeze | on | PASS | LANDING after 0.23 s: telemetry stale: battery is 0.30 s old (limit 0.3 s) |
+| Authority switched off mid-hold | off | PASS | PASSIVE (the safety pilot switched authority off (channel 7)); pilot's throttle back after 0.15 s; afterwards the supervisor sent only ['HEARTBEAT'] |
+| Authority switched off mid-hold | on | PASS | PASSIVE (the safety pilot switched authority off (channel 7)); pilot's throttle back after 0.17 s; afterwards the supervisor sent only ['HEARTBEAT'] |
 | Mode changed by the pilot | off | PASS | PASSIVE: the safety pilot moved the mode switch (channel 5: position 3 -> 1) |
 | Mode changed by the pilot | on | PASS | PASSIVE: the safety pilot moved the mode switch (channel 5: position 3 -> 1) |
 | Low battery | off | PASS | LANDING: battery 3.45 V/cell under load, below 3.5 V/cell for 1.0 s (limit 1 s) (ArduPilot battery failsafe text seen: False) |
 | Low battery | on | PASS | LANDING: battery 3.45 V/cell under load, below 3.5 V/cell for 1.0 s (limit 1 s) (ArduPilot battery failsafe text seen: False) |
 | Climb timeout | off | PASS | LANDING: climb timeout: target 0.5 m not reached within 10 s |
 | Climb timeout | on | PASS | LANDING: climb timeout: target 0.5 m not reached within 10 s |
-| Altitude above target + margin | off | PASS | LANDING: hold of 3 s done (peak 0.71 m; ArduPilot's AltHold and fence avoidance at 1.0 m resisted the updraft) |
-| Altitude above target + margin | on | PASS | LANDING: hold of 3 s done (peak 0.71 m; ArduPilot's AltHold and fence avoidance at 1.0 m resisted the updraft) |
-| Safety pilot's radio lost | off | PASS | PASSIVE: ArduPilot's radio failsafe: the safety pilot's radio is lost, ArduPilot switched to LAND and is landing; supervisor released the throttle; ArduPilot radio failsafe after 0.25 s |
-| Safety pilot's radio lost | on | PASS | PASSIVE: ArduPilot's radio failsafe: the safety pilot's radio is lost, ArduPilot switched to LAND and is landing; supervisor released the throttle; ArduPilot radio failsafe after 0.24 s |
-| Barometer dies | off | PASS | LANDING after 0.09 s: barometer reports unhealthy in flight (ArduPilot SYS_STATUS): altitude can't be trusted |
-| Barometer dies | on | PASS | LANDING after 0.09 s: barometer reports unhealthy in flight (ArduPilot SYS_STATUS): altitude can't be trusted |
-| Barometer freezes during the climb | off | PASS | LANDING at true 0.40 m: altitude estimate disagrees with the vertical speed: the climb rate says +0.27 m over 1 s, the altitude moved +0.00 m (limit 0.25 m apart; stuck barometer?). Pilot: if it keeps climbing, take over (true peak 0.65 m) |
-| Barometer freezes during the climb | on | PASS | LANDING at true 0.75 m: altitude estimate disagrees with the vertical speed: the climb rate says +0.39 m over 1 s, the altitude moved +0.13 m (limit 0.25 m apart; stuck barometer?). Pilot: if it keeps climbing, take over (true peak 0.77 m) |
+| Altitude above target + margin | off | PASS | LANDING: hold of 3 s done (peak 0.72 m; ArduPilot's AltHold and fence avoidance at 1.0 m resisted the updraft) |
+| Altitude above target + margin | on | PASS | LANDING: hold of 3 s done (peak 0.73 m; ArduPilot's AltHold and fence avoidance at 1.0 m resisted the updraft) |
+| Safety pilot's radio lost | off | PASS | PASSIVE: ArduPilot's radio failsafe: the safety pilot's radio is lost, ArduPilot switched to LAND and is landing; supervisor released the throttle; ArduPilot radio failsafe after 0.34 s |
+| Safety pilot's radio lost | on | PASS | PASSIVE: ArduPilot's radio failsafe: the safety pilot's radio is lost, ArduPilot switched to LAND and is landing; supervisor released the throttle; ArduPilot radio failsafe after 0.38 s |
+| Barometer dies | off | PASS | LANDING after 0.10 s: barometer reports unhealthy in flight (ArduPilot SYS_STATUS): altitude can't be trusted |
+| Barometer dies | on | PASS | LANDING after 0.15 s: barometer reports unhealthy in flight (ArduPilot SYS_STATUS): altitude can't be trusted |
+| Barometer freezes during the climb | off | PASS | LANDING at true 0.37 m: altitude estimate disagrees with the vertical speed: the climb rate says +0.26 m over 1 s, the altitude moved +0.00 m (limit 0.25 m apart; stuck barometer?). Pilot: if it keeps climbing, take over (true peak 0.65 m) |
+| Barometer freezes during the climb | on | PASS | LANDING at true 0.73 m: altitude estimate disagrees with the vertical speed: the climb rate says +0.39 m over 1 s, the altitude moved +0.12 m (limit 0.25 m apart; stuck barometer?). Pilot: if it keeps climbing, take over (true peak 0.75 m) |
 | Robot server / Gemini goes away mid-hop | off | PASS | landed and disarmed (hold of 3 s done) |
 | Robot server / Gemini goes away mid-hop | on | PASS | landed and disarmed (hold of 3 s done) |
-| Wind drift, the pilot corrects | off | PASS | max 0.82 m from takeoff; landed and disarmed (hold of 3 s done) |
-| Wind drift, the pilot corrects | on | PASS | max 0.81 m from takeoff; landed and disarmed (hold of 3 s done) |
-| Wind drift, the pilot doesn't correct | off | PASS | no drift check without GPS; drifted 9.3 m (the pilot and the tether are the only protection) |
+| Wind drift, the pilot corrects | off | PASS | max 0.81 m from takeoff; landed and disarmed (hold of 3 s done) |
+| Wind drift, the pilot corrects | on | PASS | max 0.80 m from takeoff; landed and disarmed (hold of 3 s done) |
+| Wind drift, the pilot doesn't correct | off | PASS | no drift check without GPS; drifted 10.0 m (the pilot and the tether are the only protection) |
 | Wind drift, the pilot doesn't correct | on | PASS | LANDING: drifted 3.3 m from the takeoff point (GPS; limit 3 m) (true drift 4.0 m) |
-| GPS glitch of about 20 m in the hold | on | PASS | drifted 20.0 m from the takeoff point (GPS; limit 3 m); true distance 0.02 m; ArduPilot: [] |
+| GPS glitch of about 20 m in the hold | on | PASS | drifted 20.0 m from the takeoff point (GPS; limit 3 m); true distance 0.04 m; ArduPilot: [] |
 | GPS lost in the hold | on | PASS | LANDING: hold of 3 s done; landed and disarmed (hold of 3 s done); ArduPilot: [] |
-| One motor weak (60%) in the hold | off | FAIL: LANDING on motor saturation (D-motor-1) | hold of 3 s done; motors [1949, 1760, 1644, 1652] (largest spread 596 us); ArduPilot: ['SIM Hit ground at 1.634427 m/s'] |
-| One motor weak (60%) in the hold | on | PASS | motor 1 at full output for 0.5 s (at or above 1940 us, limit 0.5 s): no thrust margin (weak motor or damaged prop?); motors [1879, 1810, 1605, 1591] (largest spread 545 us); ArduPilot: ['SIM Hit ground at 1.501672 m/s'] |
-| Supervisor loop stalls 0.6 s | off | PASS | LANDING 0.03 s after resuming: supervisor loop overran: 0.645 s between ticks (limit 0.15 s) |
-| Supervisor loop stalls 0.6 s | on | PASS | LANDING 0.02 s after resuming: supervisor loop overran: 0.653 s between ticks (limit 0.15 s) |
-| Hop through flight.service over HTTP | off | PASS | states READY -> WAIT_AUTHORITY -> ARMING -> CLIMB -> HOLD -> LANDING -> LANDED; landed and disarmed (hold of 3 s done); worst loop gap in the last second 0.059 s |
-| stop.sh during the hold (flight guard) | off | PASS | guard exit 0 after 4.7 s (land requested): flight guard: hop under way (HOLD); asking the supervisor to land: landing now (LAND mode, throttle at minimum) / flight guard: drone disarmed (LANDED); OK to stop |
+| One motor weak (60%) in the hold | off | PASS | motor 1 at full output for 0.5 s (at or above 1940 us, limit 0.5 s): no thrust margin (weak motor or damaged prop?); motors [1949, 1565, 1536, 1537] (largest spread 570 us); ArduPilot: [] |
+| One motor weak (60%) in the hold | on | PASS | motor 1 at full output for 0.5 s (at or above 1940 us, limit 0.5 s): no thrust margin (weak motor or damaged prop?); motors [1949, 1565, 1536, 1537] (largest spread 703 us); ArduPilot: ['EKF primary changed:1', 'EKF3 IMU0 is using GPS', 'EKF3 IMU0 yaw aligned to GPS velocity', 'EKF3 IMU1 is using GPS'] |
+| Supervisor loop stalls 0.6 s | off | PASS | LANDING 0.02 s after resuming: supervisor loop overran: 0.640 s between ticks (limit 0.15 s) |
+| Supervisor loop stalls 0.6 s | on | PASS | LANDING 0.02 s after resuming: supervisor loop overran: 0.659 s between ticks (limit 0.15 s) |
+| Hop through flight.service over HTTP | off | PASS | states READY -> WAIT_AUTHORITY -> ARMING -> CLIMB -> HOLD -> LANDING -> LANDED; landed and disarmed (hold of 3 s done); worst loop gap in the last second 0.058 s |
+| stop.sh during the hold (flight guard) | off | PASS | guard exit 0 after 4.8 s (land requested): flight guard: hop under way (HOLD); asking the supervisor to land: landing now (LAND mode, throttle at minimum) / flight guard: drone disarmed (LANDED); OK to stop |
 
-35 of 36 scenario runs passed.
+36 of 36 scenario runs passed.
 
 Checks on every run: never overrode a channel other than 3, never wrote a parameter, never forced
 arming, ended disarmed on the ground, never above the 1.5 m test ceiling (SITL's true altitude).
 
 ## Measurements
 
-- Full hop: 0.5 m, hold 3 s, land, disarm (GPS off): heartbeat_period_s=0.24698429166666663, rc3_seen_during_override=1500, max_alt_vs_climb_gap_m=0.047, max_z=0.71
-- Full hop: 0.5 m, hold 3 s, land, disarm (GPS on): heartbeat_period_s=0.24692224539999996, rc3_seen_during_override=1500, max_alt_vs_climb_gap_m=0.045, max_z=0.72
-- Supervisor killed mid-hold (GPS off): override_release_s=0.8056476669999988, gcs_failsafe_s=2.007577084000001, max_z=0.72
-- Supervisor killed mid-hold (GPS on): override_release_s=0.7361441669999991, gcs_failsafe_s=2.0114196669999984, max_z=0.71
-- Telemetry freeze (GPS off): max_z=0.72
+- Full hop: 0.5 m, hold 3 s, land, disarm (GPS off): heartbeat_period_s=0.24701490582191787, rc3_seen_during_override=1500, max_alt_vs_climb_gap_m=0.09, max_z=0.72
+- Full hop: 0.5 m, hold 3 s, land, disarm (GPS on): heartbeat_period_s=0.2468233793103449, rc3_seen_during_override=1500, max_alt_vs_climb_gap_m=0.044, max_z=0.72
+- Supervisor killed mid-hold (GPS off): override_release_s=0.863394999999997, gcs_failsafe_s=2.119374791999995, max_z=0.72
+- Supervisor killed mid-hold (GPS on): override_release_s=1.0181945829999997, gcs_failsafe_s=2.211370999999996, max_z=0.71
+- Telemetry freeze (GPS off): max_z=0.73
 - Telemetry freeze (GPS on): max_z=0.72
-- Authority switched off mid-hold (GPS off): authority_off_to_pilot_throttle_s=0.14213845800000513, max_z=0.72
-- Authority switched off mid-hold (GPS on): authority_off_to_pilot_throttle_s=0.12827254100000118, max_z=0.71
+- Authority switched off mid-hold (GPS off): authority_off_to_pilot_throttle_s=0.1453232920000005, max_z=0.72
+- Authority switched off mid-hold (GPS on): authority_off_to_pilot_throttle_s=0.17178991699998392, max_z=0.72
 - Mode changed by the pilot (GPS off): max_z=0.71
 - Mode changed by the pilot (GPS on): max_z=0.71
 - Low battery (GPS off): max_z=0.1
 - Low battery (GPS on): max_z=0.1
 - Climb timeout (GPS off): max_z=0.15
 - Climb timeout (GPS on): max_z=0.14
-- Altitude above target + margin (GPS off): max_z=0.71
-- Altitude above target + margin (GPS on): max_z=0.71
-- Safety pilot's radio lost (GPS off): radio_failsafe_latency_s=0.2492417090000174, max_z=0.72
-- Safety pilot's radio lost (GPS on): radio_failsafe_latency_s=0.23518337500001962, max_z=0.71
-- Barometer dies (GPS off): baro_dead_to_landing_s=0.09, max_z=0.72
-- Barometer dies (GPS on): baro_dead_to_landing_s=0.09, max_z=0.71
-- Barometer freezes during the climb (GPS off): true_height_at_detection_m=0.4, max_z=0.65
-- Barometer freezes during the climb (GPS on): true_height_at_detection_m=0.75, max_z=0.77
+- Altitude above target + margin (GPS off): max_z=0.72
+- Altitude above target + margin (GPS on): max_z=0.73
+- Safety pilot's radio lost (GPS off): radio_failsafe_latency_s=0.33784583400000656, max_z=0.71
+- Safety pilot's radio lost (GPS on): radio_failsafe_latency_s=0.375400959000018, max_z=0.72
+- Barometer dies (GPS off): baro_dead_to_landing_s=0.1, max_z=0.71
+- Barometer dies (GPS on): baro_dead_to_landing_s=0.15, max_z=0.72
+- Barometer freezes during the climb (GPS off): true_height_at_detection_m=0.37, max_z=0.65
+- Barometer freezes during the climb (GPS on): true_height_at_detection_m=0.73, max_z=0.75
 - Robot server / Gemini goes away mid-hop (GPS off): max_z=0.72
-- Robot server / Gemini goes away mid-hop (GPS on): max_z=0.7
+- Robot server / Gemini goes away mid-hop (GPS on): max_z=0.71
 - Wind drift, the pilot corrects (GPS off): max_z=0.72
-- Wind drift, the pilot corrects (GPS on): max_z=0.71
+- Wind drift, the pilot corrects (GPS on): max_z=0.72
 - Wind drift, the pilot doesn't correct (GPS off): max_z=0.71
-- Wind drift, the pilot doesn't correct (GPS on): max_z=0.71
-- GPS glitch of about 20 m in the hold (GPS on): max_z=0.72
-- GPS lost in the hold (GPS on): max_z=0.7
-- One motor weak (60%) in the hold (GPS off): motors_after_s=[1949, 1760, 1644, 1652], motor_spread_us=596, max_z=0.7
-- One motor weak (60%) in the hold (GPS on): motors_after_s=[1879, 1810, 1605, 1591], motor_spread_us=545, max_z=0.64
+- Wind drift, the pilot doesn't correct (GPS on): max_z=0.72
+- GPS glitch of about 20 m in the hold (GPS on): max_z=0.71
+- GPS lost in the hold (GPS on): max_z=0.72
+- One motor weak (60%) in the hold (GPS off): motors_after_s=[1949, 1565, 1536, 1537], motor_spread_us=570, max_z=0.72
+- One motor weak (60%) in the hold (GPS on): motors_after_s=[1949, 1565, 1536, 1537], motor_spread_us=703, max_z=0.72
 - Supervisor loop stalls 0.6 s (GPS off): max_z=0.71
-- Supervisor loop stalls 0.6 s (GPS on): max_z=0.72
-- Hop through flight.service over HTTP (GPS off): service_states=['READY', 'WAIT_AUTHORITY', 'ARMING', 'CLIMB', 'HOLD', 'LANDING', 'LANDED'], max_z=0.66
-- stop.sh during the hold (flight guard) (GPS off): guard_wait_s=4.7, max_z=0.68
+- Supervisor loop stalls 0.6 s (GPS on): max_z=0.71
+- Hop through flight.service over HTTP (GPS off): service_states=['READY', 'WAIT_AUTHORITY', 'ARMING', 'CLIMB', 'HOLD', 'LANDING', 'LANDED'], max_z=0.73
+- stop.sh during the hold (flight guard) (GPS off): guard_wait_s=4.8, max_z=0.74
 
 ## Timelines of failed runs
-
-### One motor weak (60%) in the hold (GPS off)
-
-```
-   0.00 s  supervisor CONNECTED: DISCONNECTED -> CONNECTED: heartbeat from the flight controller
-   0.00 s  supervisor READY: CONNECTED -> READY: connected, disarmed
-   0.07 s  sitl: text: ArduPilot Ready
-   0.07 s  sitl: text: AHRS: DCM active
-   0.29 s  sitl: mode 0 -> 2
-   0.39 s  sitl: text: RC6: MotorEStop LOW
-   2.09 s  sitl: text: EKF3 IMU0 initialised
-   2.09 s  sitl: text: EKF3 IMU1 initialised
-   2.09 s  sitl: text: AHRS: EKF3 active
-   3.41 s  sitl: text: EKF3 IMU0 tilt alignment complete
-   3.41 s  sitl: text: EKF3 IMU1 tilt alignment complete
-  21.13 s  supervisor WAIT_AUTHORITY: READY -> WAIT_AUTHORITY: hop 0.5 m, hold 3 s requested
-  23.14 s  sitl: pilot: authority ON
-  23.23 s  supervisor ARMING: WAIT_AUTHORITY -> ARMING: authority switched on freshly; preflight passed
-  23.76 s  supervisor ARMING: arm command sent
-  23.78 s  sitl: text: Arming motors
-  23.85 s  sitl: armed
-  24.04 s  supervisor CLIMB: ARMING -> CLIMB: armed (no healthy GPS: drift check off, the pilot holds position)
-  28.13 s  supervisor HOLD: CLIMB -> HOLD: reached 0.27 m (target 0.5 m, 0.35 m lead for the override delay)
-  29.17 s  sitl: harness: SIM_ENGINE_FAIL=1
-  29.20 s  sitl: harness: SIM_ENGINE_MUL=0.6
-  29.93 s  sitl: text: SIM Hit ground at 1.634427 m/s
-  31.13 s  supervisor LANDING: HOLD -> LANDING: hold of 3 s done
-  31.16 s  sitl: mode 2 -> 9
-  35.47 s  sitl: text: Disarming motors
-  35.52 s  supervisor LANDED: LANDING -> LANDED: landed and disarmed (hold of 3 s done)
-  35.56 s  sitl: disarmed
-  35.59 s  sitl: harness: SIM_ENGINE_MUL=1
-```
 
