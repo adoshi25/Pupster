@@ -731,3 +731,16 @@ def test_off_centre_sticks_refuse_the_hop_before_arming():
     assert not reply.ok and "pitch (RC2) at 1560 us, centre 1513 +/- 20" in reply.message
     r.link.set(rc_channels=rc_with(2, 1525))  # inside the deadzone
     assert r.sup.request_hop(0.5, 3.0).ok
+
+
+def test_hold_lead_is_capped_so_a_liftoff_spike_cannot_hold_low():
+    """D-hold-1: a 1 m/s spike once gave a 0.35 m lead and a hold at 0.27 m in SITL."""
+    r = Rig()
+    r.to_climb()
+    r.link.set(climb_mps=1.0)
+    r.alt(0.30)
+    r.tick()
+    assert r.sup.state == State.CLIMB  # 0.30 + 0.15 (cap) < 0.5
+    r.alt(0.36)
+    r.tick()
+    assert r.sup.state == State.HOLD and "0.15 m lead" in r.sup.events[-1][2]

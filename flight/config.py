@@ -81,6 +81,8 @@ class FlightConfig:
     arm_timeout_s: float = 3.0  # PROPOSAL: armed within 3 s, else disarm and FAULT (§5)
     hold_lead_s: float = 0.35  # PROPOSAL: switch to hold when altitude + climb rate x 0.35 s reaches the target: the
     # centre-throttle override can reach the FC up to override_min_gap_s late (D-radio-1), so lead by that much
+    hold_lead_max_m: float = 0.15  # PROPOSAL: never lead by more than 0.15 m (~0.37 m/s x 0.35 s); a liftoff spike of
+    # 1 m/s once gave a 0.35 m lead and a hold at 0.27 m (SITL)
     climb_timeout_s: float = 10.0  # PROPOSAL: reach the target within 10 s, else LAND (§5)
     land_timeout_s: float = 40.0  # PROPOSAL: from LAND to disarmed; 0.5 m at 0.35 m/s is ~2 s, so 40 s means something is wrong
     land_mode_retry_s: float = 0.5  # PROPOSAL: resend "set mode LAND" this often until ArduPilot reports LAND
@@ -197,6 +199,8 @@ class FlightConfig:
             problems.append(f"two override gaps ({self.override_min_gap_s:g} s + one loop each) must fit in "
                             f"RC_OVERRIDE_TIME ({self.expected_rc_override_time_s:g} s), so one lost message "
                             "doesn't hand throttle back to the stick")
+        if not (0.0 <= self.hold_lead_max_m <= 0.25):
+            problems.append("hold_lead_max_m must be 0 to 0.25 m, or a hop can hold well below its target")
         if not (0.0 <= self.hold_lead_s <= self.override_min_gap_s + 0.1):
             problems.append(f"hold_lead_s must be between 0 and the override gap + 0.1 s: a longer lead holds below the target")
         if not (0.0 < self.alt_consistency_max_m <= 0.5 and 0.5 <= self.alt_consistency_window_s <= 2.0):

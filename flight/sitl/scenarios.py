@@ -111,6 +111,7 @@ def full_hop(gps: bool, inst: int) -> Outcome:
         start(r)
         hop_and_hand_over(r)
         r.run_to_state(State.HOLD, 30)
+        z_hold = r.vehicle.z
         t0 = r.clock()
         r.run_to_state(State.LANDING, 10)
         held = r.clock() - t0
@@ -120,8 +121,9 @@ def full_hop(gps: bool, inst: int) -> Outcome:
         return finish("Full hop: 0.5 m, hold 3 s, land, disarm", r, {
             "reached 0.5 m": r.vehicle.max_z >= 0.45,
             "held about 3 s": 2.9 <= held <= 3.4,
+            "hold began within 0.15 m of the target (capped lead, D-hold-1)": z_hold >= HOP_HEIGHT - 0.15,
             "supervisor LANDED": s.state == State.LANDED and "landed and disarmed" in s.last_outcome,
-        }, f"peak {r.vehicle.max_z:.2f} m, held {held:.1f} s, {s.last_outcome}",
+        }, f"peak {r.vehicle.max_z:.2f} m, hold began at {z_hold:.2f} m, held {held:.1f} s, {s.last_outcome}",
             heartbeat_period_s=hb_period(r), rc3_seen_during_override=rc3_in_hold,
             max_alt_vs_climb_gap_m=round(r._alt_gap, 3))
 

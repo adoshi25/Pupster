@@ -414,7 +414,7 @@ class Supervisor:
     def _tick_climb(self, t: Telemetry, now: float) -> None:
         if self._flight_checks(t, (MODE_ALT_HOLD,)):
             return
-        lead = max(0.0, t.climb_mps or 0.0) * self.cfg.hold_lead_s
+        lead = min(self.cfg.hold_lead_max_m, max(0.0, t.climb_mps or 0.0) * self.cfg.hold_lead_s)
         if t.altitude is not None and t.altitude.value_m + lead >= self.height_m:
             self.hold_started = now
             self.link.send_throttle(self.cfg.throttle_mid_pwm)
