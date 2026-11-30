@@ -118,7 +118,16 @@ What the photos show that matters:
   - a motor fault or a robot stack crash;
   - landing in a folded pose.
 
-Specs: the product page (us.ovonicshop.com) returned HTTP 429 three times, so its dimensions and weight were NOT read. Don't guess them. Ask the user to read the label or weigh the pack, or fetch the page again later.
+Pack specs (from the Ovonic product page, screenshot sent by the user):
+- 6S 5200 mAh LiPo, 22.2 V nominal;
+- 100C continuous, 150C burst;
+- XT90 and AS150 plug;
+- 140 × 55 × 43 mm (length ±5, width ±2, height ±2);
+- **732 g** (±20 g).
+
+What that means here:
+- The pack hangs **43 mm** below Pupper's belly. In the standing flight pose, Pupper's feet need clearly more than 43 mm of room under the belly, plus leg flex on landing.
+- The 732 g is a large share of the flying weight. Still needed: total flying weight (drone + Pupper + pack), to replace the 3 kg guess in the SITL model and re-check the flight-time estimate.
 
 Software implications, none acted on yet (see step 1 in section 7):
 - **Flight pose:** it must be a standing pose with the feet clearly below the pack, so the feet touch first and the legs can flex on landing without the pack hitting the ground.
@@ -222,7 +231,8 @@ Fixes 4 and 5 are in `proposed.parm`. Fixes 1 to 3 are in the supervisor.
    - Total mass and a lower centre of gravity. This changes hover throttle, the flight-time estimate, the SITL model mass (3 kg guess) and possibly the attitude tuning. The tethered hover should look for oscillation.
    - Whether someone can reach the battery connector to pull it at once (the test cards assume they can).
    - Known from the photos (section 4): flat under the belly, VHB tape, the pack touches the table when Pupper sits, XT90 at the rear near the ground.
-   - Still needed from the user: total flying weight and pack weight (or the label), clearance under the pack in Pupper's standing pose, and the TA decision on leg relax.
+   - Pack: 140 × 55 × 43 mm, 732 g (section 4).
+   - Still needed from the user: total flying weight, clearance under the pack in Pupper's standing pose, and the TA decision on leg relax.
 2. **Fix or mitigate the radio-loss masking** (section 6), and test with `radio_loss` in SITL.
 3. **Map the transmitter switches.**
    - Setup: battery in, props off, transmitter on.
