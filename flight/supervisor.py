@@ -412,10 +412,12 @@ class Supervisor:
     def _tick_climb(self, t: Telemetry, now: float) -> None:
         if self._flight_checks(t, (MODE_ALT_HOLD,)):
             return
-        if t.altitude is not None and t.altitude.value_m >= self.height_m:
+        lead = max(0.0, t.climb_mps or 0.0) * self.cfg.hold_lead_s
+        if t.altitude is not None and t.altitude.value_m + lead >= self.height_m:
             self.hold_started = now
             self.link.send_throttle(self.cfg.throttle_mid_pwm)
-            self._to(State.HOLD, f"reached {t.altitude.value_m:.2f} m (target {self.height_m:g} m)")
+            self._to(State.HOLD, f"reached {t.altitude.value_m:.2f} m (target {self.height_m:g} m, "
+                                 f"{lead:.2f} m lead for the override delay)")
             return
         if now - self.state_since > self.cfg.climb_timeout_s:
             self._to_landing(f"climb timeout: target {self.height_m:g} m not reached within "

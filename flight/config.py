@@ -79,6 +79,8 @@ class FlightConfig:
     wait_authority_s: float = 20.0  # PROPOSAL: authority off->on within 20 s of the request (§5)
     arm_settle_s: float = 0.5  # PROPOSAL: send minimum throttle this long before the arm command
     arm_timeout_s: float = 3.0  # PROPOSAL: armed within 3 s, else disarm and FAULT (§5)
+    hold_lead_s: float = 0.35  # PROPOSAL: switch to hold when altitude + climb rate x 0.35 s reaches the target: the
+    # centre-throttle override can reach the FC up to override_min_gap_s late (D-radio-1), so lead by that much
     climb_timeout_s: float = 10.0  # PROPOSAL: reach the target within 10 s, else LAND (§5)
     land_timeout_s: float = 40.0  # PROPOSAL: from LAND to disarmed; 0.5 m at 0.35 m/s is ~2 s, so 40 s means something is wrong
     land_mode_retry_s: float = 0.5  # PROPOSAL: resend "set mode LAND" this often until ArduPilot reports LAND
@@ -195,6 +197,13 @@ class FlightConfig:
             problems.append(f"two override gaps ({self.override_min_gap_s:g} s + one loop each) must fit in "
                             f"RC_OVERRIDE_TIME ({self.expected_rc_override_time_s:g} s), so one lost message "
                             "doesn't hand throttle back to the stick")
+        if not (0.0 <= self.hold_lead_s <= self.override_min_gap_s + 0.1):
+            problems.append(f"hold_lead_s must be between 0 and the override gap + 0.1 s: a longer lead holds below the target")
+        if not (0.0 < self.alt_consistency_max_m <= 0.5 and 0.5 <= self.alt_consistency_window_s <= 2.0):
+            problems.append("the altitude-vs-climb check needs a limit in (0, 0.5] m over a 0.5 to 2 s window, or a stuck "
+                            "barometer climbs too far before it trips (D-baro-1)")
+        if not (1800 <= self.motor_saturation_pwm <= 2000 and 0.1 <= self.motor_saturation_s <= 2.0):
+            problems.append("motor saturation needs 1800-2000 us and 0.1-2 s (D-motor-1)")
         if self.max_tilt_deg > 45:
             problems.append("max_tilt_deg over 45 is not a safety limit")
         if problems:

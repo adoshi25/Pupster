@@ -1,7 +1,12 @@
-"""The 13 end-to-end scenarios against ArduCopter SITL (real ArduPilot code), GPS off and on.
+"""End-to-end scenarios against ArduCopter SITL (real ArduPilot code), GPS off and on.
 
-    python -m flight.sitl.scenarios            # all 26 runs, 4 SITL instances in parallel, writes RESULTS_SITL.md
+    python -m flight.sitl.scenarios            # every default run, 4 SITL instances in parallel, writes RESULTS_SITL.md
     python -m flight.sitl.scenarios full_hop   # one scenario, both GPS settings
+    python -m flight.sitl.scenarios session_five_hops   # the slow one (~12 min), never in the default run
+
+The first 14 rows match flight/scenarios.py (the fake vehicle). The rest exist only here: GPS glitch and
+loss, a weak motor, a Pi stall, and the service and stop.sh paths over HTTP. A scenario that injects a
+fault also checks the fault took effect, so a wrong SIM_ parameter can't pass silently.
 
 Same rows as flight/scenarios.py (the fake vehicle). Differences, because SITL is
 real ArduPilot in real time:
@@ -469,42 +474,52 @@ def loop_stall(gps: bool, inst: int) -> Outcome:
         }, f"LANDING {reacted:.2f} s after resuming: {reason}")
 
 
+class ServiceOnSitl:
+    """flight.service's own loop thread drives the supervisor (as on the Pi); FlightClient talks to it over HTTP,
+    and Pupper's readiness is reported over HTTP every 0.5 s, as part7_flight does."""
+
+    def __init__(self, r: SitlRun) -> None:
+        import tempfile
+        from ..service import FlightClient, FlightService
+        self.r = r
+        self.state_file = Path(tempfile.mkdtemp(prefix="svc_")) / "service.json"
+        r.supervisor_alive = False  # from here the service's thread reads the link and ticks the supervisor
+        self.svc = FlightService(r.supervisor, r.link, r.cfg.with_(service_port=0), state_file=self.state_file).start()
+        self.client = FlightClient(self.state_file)
+        self.states: List[str] = []
+        self._last_report = 0.0
+        r.observers.append(self._observe)
+
+    def _observe(self, s: SitlRun) -> None:
+        if s.clock() - self._last_report >= 0.5:
+            self.client.report_pupper(True, "flight pose, upright, queue empty")
+            self._last_report = s.clock()
+        st = self.client.status()["state"]
+        if not self.states or self.states[-1] != st:
+            self.states.append(st)
+
+    def close(self) -> None:
+        self.r.observers.remove(self._observe)
+        self.svc.stop()
+        self.r.supervisor_alive = True
+
+
 def service_hop(gps: bool, inst: int) -> Outcome:
-    """The whole Pi side as it will run: flight.service's own loop thread owns the supervisor, and the hop is asked
-    for over HTTP with FlightClient (what Gemini's tools use), Pupper's readiness reported over HTTP too."""
-    import tempfile
-    from ..service import FlightClient, FlightService
+    """The whole Pi side as it will run: the hop asked for over HTTP with FlightClient (what Gemini's tools use)."""
     with SitlRun(gps, instance=inst) as r:
         start(r)
-        r.supervisor_alive = False  # from here the service's thread reads the link and ticks the supervisor
-        state_file = Path(tempfile.mkdtemp(prefix="svc_")) / "service.json"
-        svc = FlightService(r.supervisor, r.link, r.cfg.with_(service_port=0), state_file=state_file).start()
+        svc = ServiceOnSitl(r)
         try:
-            client = FlightClient(state_file)
-            last_report = [0.0]
-
-            def report(s):
-                if s.clock() - last_report[0] >= 0.5:
-                    client.report_pupper(True, "flight pose, upright, queue empty")
-                    last_report[0] = s.clock()
-            r.observers.append(report)
-            states = []
-
-            def watch(s):
-                st = client.status()["state"]
-                if not states or states[-1] != st:
-                    states.append(st)
-            r.observers.append(watch)
             r.run(1.0)
-            reply = client.hop(HOP_HEIGHT, HOP_HOLD)
+            reply = svc.client.hop(HOP_HEIGHT, HOP_HOLD)
             r.pilot.at(r.clock() + 2.0, "authority ON", lambda p: setattr(p, "authority", True))
             r.run(60, until=lambda s: s.supervisor.state == State.LANDED and not s.vehicle.armed)
             r.run(0.5)
-            status = client.status()
+            status = svc.client.status()
             worst = max((p for _, p in r.supervisor._periods), default=None)
+            states = list(svc.states)
         finally:
-            svc.stop()
-        r.supervisor_alive = True
+            svc.close()
         return finish("Hop through flight.service over HTTP", r, {
             "hop accepted over HTTP": bool(reply.get("ok")),
             "went READY -> ... -> LANDED": states[:1] == ["READY"] and states[-1:] == ["LANDED"] and "HOLD" in states,
@@ -513,13 +528,94 @@ def service_hop(gps: bool, inst: int) -> Outcome:
            f"{worst if worst is None else round(worst, 3)} s", service_states=states)
 
 
+def _flight_guard():
+    """robot/flight_guard.py (run by stop.sh), from gemini_pupper_work locally or the course repo on the branch."""
+    import importlib.util
+    here = Path(__file__).resolve().parents[3]
+    for cand in (here / "gemini_pupper_work" / "robot" / "flight_guard.py", here / "robot" / "flight_guard.py"):
+        if cand.exists():
+            spec = importlib.util.spec_from_file_location("flight_guard", cand)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
+    raise FileNotFoundError("robot/flight_guard.py not found next to flight_stack")
+
+
+def stop_during_hop(gps: bool, inst: int) -> Outcome:
+    """stop.sh in the middle of the hold: its flight guard must land the drone and wait for the disarm before the
+    legs relax (it returns 0 only then)."""
+    fg = _flight_guard()
+    with SitlRun(gps, instance=inst) as r:
+        start(r)
+        svc = ServiceOnSitl(r)
+        try:
+            r.run(1.0)
+            svc.client.hop(HOP_HEIGHT, HOP_HOLD)
+            r.pilot.at(r.clock() + 2.0, "authority ON", lambda p: setattr(p, "authority", True))
+            r.run_to_state(State.HOLD, 30)
+            r.run(1.0)
+            said: List[str] = []
+            t0 = r.clock()
+            rc = fg.guard(fg.Client(svc.state_file), wait_s=40.0, out=said.append, sleep=lambda dt: r.run(dt))
+            took = r.clock() - t0
+            armed_when_ok = r.vehicle.armed
+            reason = r.supervisor.land_reason
+        finally:
+            svc.close()
+        r.settle(30)
+        return finish("stop.sh during the hold (flight guard)", r, {
+            "the guard asked the supervisor to land": "asking the supervisor to land" in " ".join(said),
+            "the guard said OK only once ArduPilot was disarmed": rc == 0 and not armed_when_ok,
+        }, f"guard exit {rc} after {took:.1f} s ({reason}): " + " | ".join(said), guard_wait_s=round(took, 1))
+
+
+stop_during_hop.gps_settings = (False,)
+
+
 service_hop.gps_settings = (False,)
+
+
+def session_five_hops(gps: bool, inst: int) -> Outcome:
+    """A first-day session on one pack (TEST_CARD_hop: at most 5 hops, 2 min cooldown), in real time (~12 min):
+    cooldown refusals, and the per-pack mAh and armed time adding up from ArduPilot's own battery counter."""
+    with SitlRun(gps, instance=inst) as r:
+        start(r)
+        rows, refused = [], None
+        for n in range(5):
+            if n:
+                early = r.supervisor.request_hop(HOP_HEIGHT, HOP_HOLD)
+                refused = refused or (None if early.ok else early.message)
+                r.run(r.cfg.cooldown_s + 2.0, until=lambda s: not s.supervisor.status()["failing_checks"]
+                      and s.supervisor.status()["cooldown_s_left"] == 0)
+                r.run(1.0)
+            r.pilot.authority = False
+            r.run(0.5)
+            hop_and_hand_over(r)
+            r.run(60, until=lambda s: s.supervisor.state == State.LANDED and not s.vehicle.armed)
+            r.run(1.0)
+            r.pilot.throttle = 1500
+            pack = r.supervisor.status()["pack"]
+            rows.append((r.supervisor.last_outcome, pack["used_mah"], pack["armed_s"]))
+        mah = [m for _, m, _ in rows]
+        armed = [a for _, _, a in rows]
+        ok = all("hold of 3 s done" in o for o, _, _ in rows)
+        return finish("Session: 5 hops on one pack", r, {
+            "all 5 hops landed and disarmed": ok,
+            "a hop asked for during the cooldown was refused": bool(refused) and "cool" in refused.lower(),
+            "pack mAh and armed time grow every hop": all(b > a for a, b in zip(mah, mah[1:]))
+                                                      and all(b > a for a, b in zip(armed, armed[1:])),
+        }, f"mAh after each hop {mah}, armed s {armed}; early request: {refused}",
+            mah_per_hop=round((mah[-1] - mah[0]) / 4, 1) if len(mah) == 5 and None not in mah else None)
+
+
+session_five_hops.gps_settings = (False,)
+session_five_hops.slow = True  # not in the default run: python -m flight.sitl.scenarios session_five_hops
 
 
 SCENARIOS: List[Callable[[bool, int], Outcome]] = [
     full_hop, supervisor_killed, telemetry_freeze, authority_off, mode_changed, low_battery, climb_timeout,
     altitude_ceiling, radio_loss, baro_bad, baro_frozen, robot_server_crash, wind_pilot_corrects, wind_drift_uncorrected,
-    gps_glitch, gps_lost, motor_weak, loop_stall, service_hop,
+    gps_glitch, gps_lost, motor_weak, loop_stall, service_hop, stop_during_hop, session_five_hops,
 ]
 
 
@@ -542,7 +638,8 @@ def _worker(args):
 
 
 def run_all(names: Optional[List[str]] = None, parallel: int = 4) -> List[Outcome]:
-    jobs = [(f.__name__, gps) for f in SCENARIOS if not names or f.__name__ in names
+    jobs = [(f.__name__, gps) for f in SCENARIOS
+            if (f.__name__ in names if names else not getattr(f, "slow", False))
             for gps in getattr(f, "gps_settings", (False, True))]
     if parallel <= 1:
         return [_run_one((n, g, 0)) for n, g in jobs]

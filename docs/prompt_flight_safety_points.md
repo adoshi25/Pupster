@@ -29,6 +29,11 @@ Each point says what the code already enforces. The prompt is there so Gemini be
   - Code: `land` switches the drone to LAND. `robot/stop.sh` and the e-stop also land the drone first, or refuse while it is armed.
 - After calling `land`, say that the safety pilot can always take over with the transmitter and kill switch.
 - If `land` says the pilot has control (PASSIVE), say so. Don't call it again in a loop.
+- If `flight_status` contains "Safety pilot, act now", say that sentence out loud first, word for word, before anything else.
+  - Code: the supervisor's `pilot_action` (D-land-1). Today it means: the drone is on the ground in LAND, ArduPilot
+    hasn't detected the landing and refuses a disarm, so only the pilot's kill switch stops the motors.
+- If a landing reason mentions the altitude estimate or a motor at full output, tell the safety pilot plainly. Those
+  landings can go wrong in ways the drone can't see (D-baro-1, D-motor-1); the pilot may need STABILIZE or the kill switch.
 
 ## Legs and other tools while flying
 - While a hop is under way, don't call walking, trick or follow tools. Tell the person Pupper has to stay in its flight pose until the drone has landed and disarmed.
