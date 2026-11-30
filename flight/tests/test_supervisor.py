@@ -486,6 +486,24 @@ def test_ardupilot_failsafe_land_counts_as_someone_else():
     assert r.sup.state == State.PASSIVE and "LAND" in r.sup.passive_reason
 
 
+def test_ardupilot_radio_failsafe_land_is_named_and_released():
+    """D-radio-1: ArduPilot's radio failsafe switched to LAND; the supervisor says why and lets go."""
+    r = Rig()
+    r.to_hold()
+    r.link.set(mode=MODE_LAND, radio_failsafe_text_age=0.1, rc_receiver_healthy=True)  # health may already read OK again
+    r.tick()
+    assert r.sup.state == State.PASSIVE and "radio failsafe" in r.sup.passive_reason
+    assert ("release",) in r.link.calls
+
+
+def test_old_radio_failsafe_text_is_not_blamed():
+    r = Rig()
+    r.to_hold()
+    r.link.set(mode=MODE_LAND, radio_failsafe_text_age=30.0)
+    r.tick()
+    assert r.sup.state == State.PASSIVE and "radio" not in r.sup.passive_reason
+
+
 def test_mode_switched_back_after_land_confirmed_goes_passive():
     r = Rig()
     r.to_hold()

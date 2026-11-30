@@ -415,9 +415,22 @@ def passive_reason(t: Telemetry, cfg: FlightConfig, allowed_modes: Sequence[int]
             return (f"the safety pilot moved the mode switch (channel {cfg.mode_channel}: position "
                     f"{mode_switch_at_start} -> {now_pos})")
     if t.mode is not None and t.mode not in allowed_modes:
+        if ardupilot_radio_failsafe(t, cfg):
+            return ("ArduPilot's radio failsafe: the safety pilot's radio is lost, ArduPilot switched to "
+                    f"{mode_name(t.mode)} and is landing; supervisor released the throttle")
         allowed = ", ".join(mode_name(m) for m in allowed_modes)
         return f"flight mode changed to {mode_name(t.mode)} by someone else (supervisor expected {allowed})"
     return None
+
+
+def ardupilot_radio_failsafe(t: Telemetry, cfg: FlightConfig) -> bool:
+    """ArduPilot announced a radio failsafe within the last 2 s, or reports the receiver unhealthy (D-radio-1).
+
+    With spaced overrides the failsafe can clear again on the next override (radio.cpp), so the
+    text is the dependable sign; SYS_STATUS health may already read healthy."""
+    if t.rc_receiver_healthy is False:
+        return True
+    return t.radio_failsafe_text_age is not None and t.radio_failsafe_text_age <= 2.0
 
 
 def check_hop_request(height_m: float, hold_s: float, cfg: FlightConfig) -> Reason:

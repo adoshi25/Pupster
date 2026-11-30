@@ -99,6 +99,7 @@ class Telemetry:
     landed_state: Optional[int] = None
     landed_age: Optional[float] = None
     status_texts: Tuple[str, ...] = field(default_factory=tuple)
+    radio_failsafe_text_age: Optional[float] = None  # age of ArduPilot's newest "Radio Failsafe..." text (not "...Cleared")
 
     def rc(self, channel: int) -> Optional[int]:
         """PWM of a 1-based RC channel, or None if not reported."""

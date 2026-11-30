@@ -39,7 +39,7 @@ DEFAULT_PARAMS: Dict[str, float] = {
     "SYSID_THISMAV": 1, "SYSID_MYGCS": 255,
     "RC_OVERRIDE_TIME": 1.0,  # proposal; ArduPilot default 3.0
     "FS_GCS_ENABLE": 5, "FS_GCS_TIMEOUT": 2.0, "FS_OPTIONS": 0,  # proposal; ArduPilot default timeout 5 s
-    "FS_THR_ENABLE": 3, "RC_FS_TIMEOUT": 1.0,
+    "FS_THR_ENABLE": 3, "FS_THR_VALUE": 975, "RC_FS_TIMEOUT": 0.2,  # proposal; ArduPilot default 1 s
     "THR_DZ": 100, "PILOT_SPEED_UP": 250, "PILOT_SPEED_DN": 0,  # cm/s; DN 0 = use UP
     "LAND_SPEED": 35,  # cm/s (LAND_SPD_MS on 4.7)
     "LAND_REPOSITION": 1, "DISARM_DELAY": 10,
@@ -110,7 +110,7 @@ class FakeVehicle:
     def __init__(self, transport: Transport, clock: Clock, *, gps: bool = False, wind_mps: Tuple[float, float] = (0, 0),
                  seed: int = 1, params: Optional[Dict[str, float]] = None, pilot: Optional[ScriptedPilot] = None,
                  battery_soc: float = 0.95, firmware: Tuple[int, int, int] = (4, 7, 3),
-                 land_disarm_needs_min_throttle: bool = True, rc_failsafe_ignores_overrides: bool = False,
+                 land_disarm_needs_min_throttle: bool = True,
                  r_internal: float = 0.025, mah_used: float = 0.0, honor_heartbeat_interval: bool = True) -> None:
         self.t, self.clock = transport, clock
         self.mav = mavlink.MAVLink(_W(transport), srcSystem=1, srcComponent=1)
@@ -123,7 +123,6 @@ class FakeVehicle:
         self.firmware = firmware
         self.honor_heartbeat_interval = honor_heartbeat_interval  # False: HEARTBEAT stays at 1 Hz whatever is asked (A28)
         self.land_disarm_needs_min_throttle = land_disarm_needs_min_throttle
-        self.rc_failsafe_ignores_overrides = rc_failsafe_ignores_overrides
         # vehicle state
         self.armed = False
         self.mode = self.pilot.mode
@@ -160,8 +159,10 @@ class FakeVehicle:
         self.overrides: Dict[int, Tuple[int, float]] = {}  # channel -> (pwm, time set)
         self.last_gcs_heartbeat: Optional[float] = None
         self.gcs_failsafe = False
-        self.radio_lost_since: Optional[float] = None
+        self.last_receiver_at: Optional[float] = None  # last receiver frame
+        self.last_override_msg_at: Optional[float] = None  # last override message ArduPilot accepted
         self.radio_failsafe = False
+        self.radio_failsafe_at: Optional[float] = None
         self.battery_failsafe = False
         self.fence_breached = False
         self.held_rc = self.pilot.channels()
@@ -227,6 +228,10 @@ class FakeVehicle:
         pwm, t = self.overrides[ch]
         timeout = self.params["RC_OVERRIDE_TIME"]
         return pwm != 0 and (timeout < 0 or self.now() - t <= timeout)
+
+    def _radio_in(self, ch: int) -> int:
+        """RC_Channel radio_in: the override if one is active, else the receiver's (held) value."""
+        return self.overrides[ch][0] if self.override_active(ch) else self.pilot_channels()[ch - 1]
 
     def effective(self, ch: int) -> int:
         if self.override_active(ch):
@@ -300,6 +305,9 @@ class FakeVehicle:
         if not self.pilot.authority:
             return  # RC Override Enable is low: ArduPilot ignores overrides (A5)
         now = self.now()
+        # RC_Channel::set_override -> new_override_received: every accepted message, a release (0) too,
+        # counts as fresh RC input for the radio failsafe (RC_Channels::read_input; A25, D-radio-1).
+        self.last_override_msg_at = now
         for i in range(1, 17):
             v = getattr(m, f"chan{i}_raw")
             if i <= 8:
@@ -451,23 +459,27 @@ class FakeVehicle:
                 self.log("GCS Failsafe - Continuing Pilot Control")
             elif self.params["FS_GCS_ENABLE"] == 5:
                 self.set_mode(MODE_LAND, "GCS failsafe")
-        # Radio failsafe: https://ardupilot.org/copter/docs/radio-failsafe.html (A21, A25)
-        if not self.pilot.radio_ok:
-            if self.radio_lost_since is None:
-                self.radio_lost_since = now
-            overrides_mask = self.rc_failsafe_ignores_overrides and any(self.override_active(c) for c in self.overrides)
-            if (not self.radio_failsafe and not overrides_mask
-                    and now - self.radio_lost_since > self.params["RC_FS_TIMEOUT"]):
-                self.radio_failsafe = True
-                self.log("Radio Failsafe")
-                if self.armed and self.landed:
-                    self.disarm("radio failsafe while landed")
-                elif self.armed and self.params["FS_THR_ENABLE"] == 3:
-                    self.set_mode(MODE_LAND, "radio failsafe")
-        else:
-            if self.radio_failsafe:
+        # Radio failsafe: https://ardupilot.org/copter/docs/radio-failsafe.html (A21, A25), as
+        # Copter::read_radio and set_throttle_and_failsafe (radio.cpp, 4.7.3). "New input" is a receiver
+        # frame OR any accepted override message, so steady overrides hide a dead receiver (found in SITL).
+        # No new input for RC_FS_TIMEOUT -> failsafe; the next new input with throttle >= FS_THR_VALUE clears it.
+        if self.pilot.radio_ok:
+            self.last_receiver_at = now
+        inputs = [x for x in (self.last_receiver_at, self.last_override_msg_at) if x is not None]
+        last_input = max(inputs) if inputs else None
+        if self.radio_failsafe:
+            if (last_input is not None and last_input > self.radio_failsafe_at
+                    and self._radio_in(3) >= self.params["FS_THR_VALUE"]):
+                self.radio_failsafe, self.radio_failsafe_at = False, None
                 self.log("Radio Failsafe Cleared")
-            self.radio_lost_since, self.radio_failsafe = None, False
+        elif (self.params["FS_THR_ENABLE"] and last_input is not None
+                and now - last_input > self.params["RC_FS_TIMEOUT"]):
+            self.radio_failsafe, self.radio_failsafe_at = True, now
+            self.log("Radio Failsafe")
+            if self.armed and self.landed:
+                self.disarm("radio failsafe while landed")
+            elif self.armed and self.params["FS_THR_ENABLE"] == 3:
+                self.set_mode(MODE_LAND, "radio failsafe")
         # Battery failsafe: https://ardupilot.org/copter/docs/failsafe-battery.html (A21, A30), as in
         # AP_BattMonitor_Backend::update_failsafes: voltage needs LOW_TIMER, capacity is immediate.
         level = self._battery_failsafe_level(dt)
@@ -615,14 +627,16 @@ class FakeVehicle:
             rc = mavlink.MAV_SYS_STATUS_SENSOR_RC_RECEIVER
             gps = mavlink.MAV_SYS_STATUS_SENSOR_GPS if self.gps_enabled else 0
             present = baro | rc | gps
-            health = (baro if self.baro_ok else 0) | (rc if self.pilot.radio_ok else 0) | gps
+            health = (baro if self.baro_ok else 0) | (0 if self.radio_failsafe else rc) | gps  # GCS.cpp: !in_rc_failsafe()
             m.sys_status_send(present, present, health, 300, int(self.volts * 1000), int(self.amps * 100),
                               int(max(0.0, self.soc) * 100), 0, 0, 0, 0, 0, 0)
         if self._due("BATTERY_STATUS"):
             m.battery_status_send(0, 0, 0, 2500, [65535] * 10, int(self.amps * 100), int(self.mah_used), -1,
                                   int(max(0.0, self.soc) * 100))
-        if self._due("RC_CHANNELS") and self.pilot.radio_ok:
-            ch = self.pilot_channels()  # A26: reports the pilot's sticks, not the overridden value
+        if self._due("RC_CHANNELS"):
+            # Sent with or without a receiver (GCS_Common send_rc_channels); a lost radio shows held values.
+            # A26 (SITL): get_radio_in reports the overridden value on an overridden channel.
+            ch = [self._radio_in(i) for i in range(1, 9)]
             m.rc_channels_send(boot_ms, 8, *ch, *([0] * 10), 200)
         if self._due("EKF_STATUS_REPORT"):
             flags = EKF_ATTITUDE | EKF_VELOCITY_VERT | (EKF_POS_VERT_ABS if self.baro_ok else 0)

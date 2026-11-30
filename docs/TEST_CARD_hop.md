@@ -11,7 +11,7 @@ Pack: 5200 mAh 100C 6S. A 3 s hop costs ~90 mAh and ~8 s armed (fake; measure th
 
 ## Before the hop
 - [ ] TEST_CARD_hover passed. TA review of the robot patches done; flight pose controller active.
-- [ ] Bench tests on the Pi passed (service, interlocks, authority on/off, supervisor killed means throttle back to the pilot).
+- [ ] Bench tests on the Pi passed (service, interlocks, authority on/off, supervisor killed means throttle back to the pilot, transmitter off while the supervisor overrides means "Radio Failsafe" and LAND within 1 s).
 - [ ] Service running: `flight.service --serial <port> --supervised-flight-test`. `flight_status` shows READY, no failing checks.
 - [ ] Fresh pack fitted, FC rebooted (USB unplugged and back) and `FlightClient().new_pack()` called.
 - [ ] Pack resting at or above 4.0 V/cell (the supervisor refuses below). Pupper's battery above 17.5 V (hop refuses below).

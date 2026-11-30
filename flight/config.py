@@ -66,6 +66,11 @@ class FlightConfig:
     climb_step_pwm: int = 160  # PROPOSAL: centre + 160 = 60 PWM past the deadzone, about 0.3 m/s at PILOT_SPEED_UP 250 cm/s
     expected_rc_override_time_s: float = 1.0  # PROPOSAL: RC_OVERRIDE_TIME set to 1 s (default 3 s)
     expected_fs_gcs_timeout_s: float = 2.0  # PROPOSAL: FS_GCS_TIMEOUT set to 2 s (default 5 s)
+    # Radio-loss detection while overriding (D-radio-1, A25). ArduPilot counts every override message as fresh
+    # radio input (RC_Channels::read_input), so 20 Hz overrides hide a dead receiver from RC_FS_TIMEOUT. Leaving
+    # gaps longer than RC_FS_TIMEOUT between override messages lets ArduPilot's own radio failsafe fire.
+    expected_rc_fs_timeout_s: float = 0.2  # PROPOSAL: RC_FS_TIMEOUT set to 0.2 s (default 1 s, minimum 0.1 s)
+    override_min_gap_s: float = 0.35  # PROPOSAL: at least 0.35 s between override messages (RC_FS_TIMEOUT + 0.15 s for jitter)
 
     # ------------------------------------------------------------- the hop (§5)
     allowed_heights_m: Tuple[float, ...] = (0.5,)  # PROPOSAL: start with 0.5 m only (§7)
@@ -170,6 +175,13 @@ class FlightConfig:
             problems.append("link_alive_max_age_s must be in (0, 0.5] s")
         if not (1.0 < self.flight_heartbeat_max_age_s <= 3.0):
             problems.append("flight_heartbeat_max_age_s must be over 1 s (ArduPilot's default 1 Hz) and at most 3 s")
+        if self.override_min_gap_s < self.expected_rc_fs_timeout_s + 0.1:
+            problems.append(f"override_min_gap_s {self.override_min_gap_s:g} s must be at least RC_FS_TIMEOUT "
+                            f"({self.expected_rc_fs_timeout_s:g} s) + 0.1 s, or overrides hide a lost radio")
+        if 2 * (self.override_min_gap_s + 1.0 / self.loop_hz) > self.expected_rc_override_time_s:
+            problems.append(f"two override gaps ({self.override_min_gap_s:g} s + one loop each) must fit in "
+                            f"RC_OVERRIDE_TIME ({self.expected_rc_override_time_s:g} s), so one lost message "
+                            "doesn't hand throttle back to the stick")
         if self.max_tilt_deg > 45:
             problems.append("max_tilt_deg over 45 is not a safety limit")
         if problems:

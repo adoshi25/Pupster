@@ -247,14 +247,21 @@ def radio_loss(gps: bool) -> Outcome:
     sim = build(gps)
     request_hop_and_hand_over(sim)
     _in_hold(sim)
+    # D-radio-1: spaced overrides let ArduPilot's own radio failsafe see the dead receiver and LAND;
+    # the supervisor recognises it, releases the throttle and stays out of the way.
+    t0 = sim.clock()
     sim.pilot.radio_ok = False
-    run_to_state(sim, State.LANDING, 2.0)
-    reason = sim.supervisor.land_reason
+    sim.run(2.0, until=lambda s: s.supervisor.state in (State.PASSIVE, State.LANDING))
+    s = sim.supervisor
+    reason = s.passive_reason if s.state == State.PASSIVE else s.land_reason
+    fs = [t for t, e in sim.vehicle.events if e == "Radio Failsafe" and t >= t0]
+    latency = fs[0] - t0 if fs else None
+    state = s.state.value
     settle(sim)
     return finish("Safety pilot's radio lost", sim, {
-        "supervisor landed on radio loss": "radio" in reason or "RC" in reason,
-        "ArduPilot radio failsafe also fired": sim.vehicle.radio_failsafe,
-    }, f"LANDING: {reason}; ArduPilot radio failsafe: {sim.vehicle.radio_failsafe}")
+        "ArduPilot radio failsafe fired within 1 s": latency is not None and latency <= 1.0,
+        "supervisor named the radio failsafe and stopped overriding": "radio" in (reason or "").lower(),
+    }, f"{state}: {reason}; ArduPilot radio failsafe after {'-' if latency is None else f'{latency:.2f} s'}")
 
 
 def baro_bad(gps: bool) -> Outcome:

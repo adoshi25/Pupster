@@ -69,6 +69,11 @@
   reason: Radio failsafe always lands (no GPS, so no RTL).
   doc: https://ardupilot.org/copter/docs/radio-failsafe.html
   verify: Verify the name for the installed version.
+- name: RC_FS_TIMEOUT
+  value: 0.2
+  reason: Radio failsafe 0.2 s after the last RC input (default 1 s). The supervisor leaves 0.35 s gaps between overrides because ArduPilot counts each override as RC input; with the default 1 s a lost radio stays hidden while it overrides (D-radio-1).
+  doc: https://ardupilot.org/copter/docs/radio-failsafe.html
+  verify: Range 0.1 to 10 s in 4.7.3 (RC_Channels_VarInfo.h). Must stay below config.py override_min_gap_s minus 0.1 s. Verify the name for the installed version.
 - name: FS_EKF_ACTION
   value: 1
   reason: EKF failsafe lands.

@@ -250,18 +250,24 @@ def radio_loss(gps: bool, inst: int) -> Outcome:
         start(r)
         hop_and_hand_over(r)
         in_hold(r)
+        # D-radio-1: the supervisor spaces its overrides past RC_FS_TIMEOUT, so ArduPilot's own radio
+        # failsafe sees the dead receiver (A25 found it hidden by 20 Hz overrides).
         t0 = r.clock()
         r.pilot.radio_ok = False
         r.set_sim("SIM_RC_FAIL", 1)  # no pulses
-        r.run_to_state(State.LANDING, 3.0)
-        reason = r.supervisor.land_reason or ""
-        r.run(3.0)
-        ap_fs = r.vehicle.text_seen("Radio Failsafe", t0)
+        r.run(3.0, until=lambda s: s.supervisor.state in (State.PASSIVE, State.LANDING))
+        s = r.supervisor
+        reason = (s.passive_reason if s.state == State.PASSIVE else s.land_reason) or ""
+        state = s.state.value
+        r.run(1.0)
+        fs_t = [t for t, txt in r.vehicle.texts if t >= t0 and txt.startswith("Radio Failsafe") and "Cleared" not in txt]
+        latency = fs_t[0] - t0 if fs_t else None
         r.settle(60)
         return finish("Safety pilot's radio lost", r, {
-            "supervisor landed on radio loss": "radio" in reason.lower() or "rc" in reason.lower(),
-            "ArduPilot radio failsafe also fired": ap_fs,
-        }, f"LANDING: {reason}; ArduPilot radio failsafe: {ap_fs}", ap_radio_failsafe_with_overrides=ap_fs)
+            "ArduPilot radio failsafe fired within 1 s": latency is not None and latency <= 1.0,
+            "supervisor named the radio failsafe and stopped overriding": "radio" in reason.lower(),
+        }, f"{state}: {reason}; ArduPilot radio failsafe after {'-' if latency is None else f'{latency:.2f} s'}",
+            radio_failsafe_latency_s=latency)
 
 
 def baro_bad(gps: bool, inst: int) -> Outcome:

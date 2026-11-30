@@ -19,6 +19,8 @@ def test_yaw_only_when_flag_set():
     ({"climb_step_pwm": 80}, "thr_dz_pwm"),
     ({"allowed_heights_m": (0.5, 1.2)}, "ceiling"),
     ({"throttle_channel": 7}, "throttle channel"),
+    ({"override_min_gap_s": 0.25}, "hide a lost radio"),  # D-radio-1: gaps must outlast RC_FS_TIMEOUT
+    ({"override_min_gap_s": 0.5}, "RC_OVERRIDE_TIME"),  # one lost override must not hand throttle back
 ])
 def test_unsafe_configs_refused(changes, words):
     with pytest.raises(ValueError, match=words):

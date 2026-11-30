@@ -150,6 +150,24 @@ def test_throttle_override_releases_every_other_channel(rig):
     assert m.target_system == 1 and m.get_srcSystem() == 255
 
 
+def test_overrides_are_spaced_but_release_never_waits(rig):
+    """D-radio-1: no two override messages closer than override_min_gap_s, so ArduPilot's
+    RC_FS_TIMEOUT can still see a dead receiver; a release always goes out at once."""
+    link, peer, clock, *_ = rig
+    gap = DEFAULT.override_min_gap_s
+    assert link.send_throttle(1660) is True
+    clock.advance(gap / 2)
+    assert link.send_throttle(1500) is False  # too soon: nothing sent
+    assert link.last_throttle == 1660
+    link.release_overrides()  # never delayed
+    clock.advance(gap - 0.01)
+    assert link.send_throttle(1500) is False  # the release counts as an override message too
+    clock.advance(0.02)
+    assert link.send_throttle(1500) is True
+    sent = peer.of("RC_CHANNELS_OVERRIDE")
+    assert [m.chan3_raw for m in sent] == [1660, 0, 1500]
+
+
 @pytest.mark.parametrize("channel", [1, 2, 4, 5, 6, 7, 8, 9])
 def test_override_refuses_any_other_channel(rig, channel):
     link, peer, *_ = rig

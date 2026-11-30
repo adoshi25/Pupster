@@ -8,8 +8,8 @@ Every row has to be repeated in SITL and on the bench (PLAN.md steps 13 and 16).
 |---|---|---|---|
 | Full hop: 0.5 m, hold 3 s, land, disarm | off | PASS | max 0.67 m, held 3.0 s, landed and disarmed (hold of 3 s done) |
 | Full hop: 0.5 m, hold 3 s, land, disarm | on | PASS | max 0.67 m, held 3.0 s, landed and disarmed (hold of 3 s done) |
-| Supervisor killed mid-hold | off | PASS | override released after 1.04 s, GCS failsafe LAND after 1.84 s, disarmed on the ground |
-| Supervisor killed mid-hold | on | PASS | override released after 1.04 s, GCS failsafe LAND after 1.84 s, disarmed on the ground |
+| Supervisor killed mid-hold | off | PASS | override released after 0.80 s, GCS failsafe LAND after 1.54 s, disarmed on the ground |
+| Supervisor killed mid-hold | on | PASS | override released after 0.80 s, GCS failsafe LAND after 1.54 s, disarmed on the ground |
 | Telemetry freeze | off | PASS | LANDING after 0.26 s: telemetry stale: battery is 0.32 s old (limit 0.3 s) |
 | Telemetry freeze | on | PASS | LANDING after 0.26 s: telemetry stale: battery is 0.32 s old (limit 0.3 s) |
 | Authority switched off mid-hold | off | PASS | PASSIVE (the safety pilot switched authority off (channel 7)); afterwards the supervisor sent only ['HEARTBEAT'] |
@@ -20,18 +20,18 @@ Every row has to be repeated in SITL and on the bench (PLAN.md steps 13 and 16).
 | Low battery | on | PASS | LANDING: battery 3.16 V/cell at or below the hard floor 3.3 V/cell |
 | Climb timeout | off | PASS | LANDING: climb timeout: target 0.5 m not reached within 10 s |
 | Climb timeout | on | PASS | LANDING: climb timeout: target 0.5 m not reached within 10 s |
-| Altitude above target + margin | off | PASS | LANDING: altitude 1.00 m is above target 0.5 m + 0.5 m (limit 1 m) (max 1.38 m) |
-| Altitude above target + margin | on | PASS | LANDING: altitude 1.00 m is above target 0.5 m + 0.5 m (limit 1 m) (max 1.38 m) |
-| Safety pilot's radio lost | off | PASS | LANDING: RC receiver reports unhealthy (radio link lost); ArduPilot radio failsafe: True |
-| Safety pilot's radio lost | on | PASS | LANDING: RC receiver reports unhealthy (radio link lost); ArduPilot radio failsafe: True |
+| Altitude above target + margin | off | PASS | LANDING: altitude 1.02 m is above target 0.5 m + 0.5 m (limit 1 m) (max 1.39 m) |
+| Altitude above target + margin | on | PASS | LANDING: altitude 1.02 m is above target 0.5 m + 0.5 m (limit 1 m) (max 1.39 m) |
+| Safety pilot's radio lost | off | PASS | PASSIVE: ArduPilot's radio failsafe: the safety pilot's radio is lost, ArduPilot switched to LAND and is landing; supervisor released the throttle; ArduPilot radio failsafe after 0.36 s |
+| Safety pilot's radio lost | on | PASS | PASSIVE: ArduPilot's radio failsafe: the safety pilot's radio is lost, ArduPilot switched to LAND and is landing; supervisor released the throttle; ArduPilot radio failsafe after 0.36 s |
 | Barometer / EKF goes bad | off | PASS | LANDING: EKF not healthy: no vertical position estimate (needs attitude, vertical velocity, vertical position) |
 | Barometer / EKF goes bad | on | PASS | LANDING: EKF not healthy: no vertical position estimate (needs attitude, vertical velocity, vertical position) |
 | Robot server / Gemini goes away mid-hop | off | PASS | landed and disarmed (hold of 3 s done) |
 | Robot server / Gemini goes away mid-hop | on | PASS | landed and disarmed (hold of 3 s done) |
 | Wind drift, the pilot corrects | off | PASS | max 0.02 m from takeoff; landed and disarmed (hold of 3 s done) |
 | Wind drift, the pilot corrects | on | PASS | max 0.02 m from takeoff; landed and disarmed (hold of 3 s done) |
-| Wind drift, the pilot doesn't correct | off | PASS | no drift check without GPS; drifted 17.1 m (the pilot and the tether are the only protection) |
-| Wind drift, the pilot doesn't correct | on | PASS | LANDING: drifted 3.1 m from the takeoff point (GPS; limit 3 m) |
+| Wind drift, the pilot doesn't correct | off | PASS | no drift check without GPS; drifted 17.0 m (the pilot and the tether are the only protection) |
+| Wind drift, the pilot doesn't correct | on | PASS | LANDING: drifted 3.3 m from the takeoff point (GPS; limit 3 m) |
 
 26 of 26 scenario runs passed.
 

@@ -13,6 +13,7 @@ Pack: 5200 mAh 100C 6S. Expect ~45 A at hover (~9C), ~0.2 V/cell of sag.
 ## Before arming
 - [ ] Props-off setup done (motor order, direction, calibration, failsafes) and `golden.parm` checked with `flight.params.check` (no differences).
 - [ ] Failsafes tested this session, props off: radio off leads to LAND; GCS heartbeat loss leads to LAND; kill switch stops motors.
+- [ ] Receiver failsafe is set to no pulses (or a flagged failsafe, e.g. SBUS or CRSF), never hold last values (D-radio-2). Transmitter off, battery in, props off: QGC shows "Radio Failsafe" within about a second. With `RC_FS_TIMEOUT` at 0.2, QGC's messages show no "Radio Failsafe" over a few minutes with the transmitter on (no dropouts of 0.2 s or more).
 - [ ] Tether caps height at the 1.5 m test ceiling and can't reach the props. Area clear.
 - [ ] Pupper in its flight pose (or relaxed and strapped if no flight pose controller yet), ears not driven, safety line on.
 - [ ] Pack resting at or above 4.1 V/cell (24.6 V). BATT_CAPACITY 5200 and the battery failsafes match safety_params.yaml.
