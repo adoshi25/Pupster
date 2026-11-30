@@ -24,7 +24,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 from pymavlink.dialects.v20 import ardupilotmega as mavlink
 
 from .clock import Clock
-from .config import MODE_ALT_HOLD, MODE_LAND, MODE_STABILIZE, mode_name
+from .config import DEFAULT, MODE_ALT_HOLD, MODE_LAND, MODE_STABILIZE, FlightConfig, mode_name
 from .telemetry import (EKF_ATTITUDE, EKF_POS_HORIZ_ABS, EKF_POS_HORIZ_REL, EKF_POS_VERT_ABS, EKF_VELOCITY_HORIZ,
                         EKF_VELOCITY_VERT, LANDED_IN_AIR, LANDED_LANDING, LANDED_ON_GROUND)
 from .transport import Transport
@@ -50,7 +50,6 @@ DEFAULT_PARAMS: Dict[str, float] = {
     "BATT_ARM_VOLT": 24.0, "BATT_ARM_MAH": 1700,
     "FENCE_ENABLE": 1, "FENCE_TYPE": 1, "FENCE_ALT_MAX": 2.0, "FENCE_ACTION": 2, "FENCE_MARGIN": 1.0,
     "AVOID_ENABLE": 3,
-    "RC5_OPTION": 0, "RC6_OPTION": 31, "RC7_OPTION": 46, "FLTMODE_CH": 5,
     "FLTMODE1": 0, "FLTMODE3": 2, "FLTMODE4": 2, "FLTMODE6": 9, "FS_EKF_ACTION": 1,
     "ANGLE_MAX": 2000, "ARMING_CHECK": 1, "COMPASS_ENABLE": 0, "LOG_BITMASK": 176126,
     "FRAME_CLASS": 1, "FRAME_TYPE": 18, "MOT_PWM_TYPE": 5, "LOG_BACKEND_TYPE": 2,  # as on the real board (lab 1)
@@ -64,6 +63,22 @@ DEFAULT_RATES = {
     "EXTENDED_SYS_STATE": 0.0,
 }
 _MSG_IDS = {name: getattr(mavlink, f"MAVLINK_MSG_ID_{name}") for name in DEFAULT_RATES}
+
+
+def layout_of(cfg: FlightConfig) -> Tuple[int, int, int]:
+    """(mode, kill, authority) channels, 1-based."""
+    return cfg.mode_channel, cfg.kill_channel, cfg.authority_channel
+
+
+def layout_params(cfg: FlightConfig = DEFAULT) -> Dict[str, float]:
+    """ArduPilot's side of config.py's switch layout (flight.params.channels keeps the real files in step)."""
+    mode, kill, authority = layout_of(cfg)
+    out: Dict[str, float] = {f"RC{n}_OPTION": 0 for n in range(5, 17)}
+    out.update({f"RC{kill}_OPTION": 31, f"RC{authority}_OPTION": 46, "FLTMODE_CH": mode})
+    return out
+
+
+DEFAULT_PARAMS.update(layout_params(DEFAULT))
 
 
 @dataclass
@@ -85,6 +100,7 @@ class ScriptedPilot:
     correct_drift: bool = True  # keep the drone over its spot with roll/pitch (the pilot's job without GPS)
     lower_throttle_on_touchdown: bool = True  # after touchdown, stick to minimum so ArduPilot disarms
     events: List[Tuple[float, str, Callable[["ScriptedPilot"], None]]] = field(default_factory=list)
+    layout: Optional[Tuple[int, int, int]] = None  # (mode, kill, authority) channels; None = config.py's DEFAULT
 
     def at(self, t: float, what: str, change: Callable[["ScriptedPilot"], None]) -> None:
         """Schedule a change at simulated time t (absolute clock time)."""
@@ -92,8 +108,12 @@ class ScriptedPilot:
         self.events.sort(key=lambda e: e[0])
 
     def channels(self) -> List[int]:
-        return [self.roll, self.pitch, self.throttle, self.yaw, MODE_SWITCH_PWM.get(self.mode, 1500),
-                2000 if self.kill else 1000, 2000 if self.authority else 1000, 1500]
+        mode, kill, authority = self.layout or layout_of(DEFAULT)
+        ch = [self.roll, self.pitch, self.throttle, self.yaw] + [1500] * (max(8, mode, kill, authority) - 4)
+        ch[mode - 1] = MODE_SWITCH_PWM.get(self.mode, 1500)
+        ch[kill - 1] = 2000 if self.kill else 1000
+        ch[authority - 1] = 2000 if self.authority else 1000
+        return ch
 
 
 class _W:
@@ -110,7 +130,7 @@ class FakeVehicle:
     def __init__(self, transport: Transport, clock: Clock, *, gps: bool = False, wind_mps: Tuple[float, float] = (0, 0),
                  seed: int = 1, params: Optional[Dict[str, float]] = None, pilot: Optional[ScriptedPilot] = None,
                  battery_soc: float = 0.95, firmware: Tuple[int, int, int] = (4, 7, 3),
-                 land_disarm_needs_min_throttle: bool = True,
+                 land_disarm_needs_min_throttle: bool = False,
                  r_internal: float = 0.025, mah_used: float = 0.0, honor_heartbeat_interval: bool = True) -> None:
         self.t, self.clock = transport, clock
         self.mav = mavlink.MAVLink(_W(transport), srcSystem=1, srcComponent=1)
@@ -558,7 +578,8 @@ class FakeVehicle:
         if not self.armed:
             return
         if self.mode == MODE_LAND and self.landed and self.landed_for >= 1.0:
-            # A12: the docs say disarm on touchdown "if the pilot's throttle is at minimum"
+            # A12: the docs say disarm on touchdown "if the pilot's throttle is at minimum"; SITL (probes.py a12)
+            # disarmed 0.4 s after touchdown with the stick centred, as mode_land.cpp reads. Default follows SITL.
             if not self.land_disarm_needs_min_throttle or self.throttle_low():
                 self.disarm("landed")
                 return
@@ -657,8 +678,9 @@ class FakeVehicle:
         if self._due("RC_CHANNELS"):
             # Sent with or without a receiver (GCS_Common send_rc_channels); a lost radio shows held values.
             # A26 (SITL): get_radio_in reports the overridden value on an overridden channel.
-            ch = [self._radio_in(i) for i in range(1, 9)]
-            m.rc_channels_send(boot_ms, 8, *ch, *([0] * 10), 200)
+            n = len(self.pilot_channels())
+            ch = [self._radio_in(i) for i in range(1, n + 1)] + [0] * (18 - n)
+            m.rc_channels_send(boot_ms, n, *ch, 200)
         if self._due("EKF_STATUS_REPORT"):
             # SITL: with the baro dead, EKF3 kept its vertical flags for 5.0 s (SYS_STATUS said unhealthy at once)
             vert_ok = self.baro_ok or self.baro_dead_for < 5.0

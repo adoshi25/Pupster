@@ -10,7 +10,7 @@ from typing import Callable, List, Optional, Tuple
 
 from .clock import SimClock
 from .config import DEFAULT, FlightConfig
-from .fake_vehicle import FakeVehicle, ScriptedPilot
+from .fake_vehicle import FakeVehicle, ScriptedPilot, layout_of, layout_params
 from .link import MavLink
 from .transport import InProcessTransport, UdpTransport
 
@@ -28,8 +28,13 @@ class Sim:
             self.link_end = UdpTransport(0, ("127.0.0.1", self.vehicle_end.port))
         else:
             self.link_end, self.vehicle_end = InProcessTransport.pair()
+        params_default = vehicle_kw.get("params") is None
         self.vehicle = FakeVehicle(self.vehicle_end, self.clock, gps=gps, wind_mps=wind_mps, pilot=pilot, seed=seed,
                                    **vehicle_kw)
+        if self.vehicle.pilot.layout is None:
+            self.vehicle.pilot.layout = layout_of(cfg)
+        if params_default:
+            self.vehicle.params.update(layout_params(cfg))
         self.link = MavLink(self.link_end, cfg, self.clock)
         self.supervisor = None  # set by the caller (flight.supervisor.Supervisor)
         self.supervisor_alive = True  # False: the supervisor process "died" (no ticks, no heartbeats)

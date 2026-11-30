@@ -10,6 +10,8 @@ RC7_OPTION,46
 RC6_OPTION,31
 # FLTMODE_CH: live 6 -> 5 [CHANNEL LAYOUT NOT SETTLED]. The pilot's flight mode switch; the supervisor never overrides it.
 FLTMODE_CH,5
+# RC5_OPTION: live 153 -> 0 [CHANNEL LAYOUT NOT SETTLED]. The mode switch's channel can't also carry an aux function, or ArduPilot refuses to arm ("Mode channel and RC5_OPTION conflict"). The board has 153 (Arm/Disarm switch) on ch5.
+RC5_OPTION,0
 # FLTMODE3: live 0 -> 2. Mode switch middle = AltHold (the hop mode); slot 3 or 4 depending on the switch PWM, so both are set.
 FLTMODE3,2
 # FLTMODE6: live 2 -> 9. Mode switch high = Land.
@@ -57,3 +59,11 @@ LOG_BACKEND_TYPE,2
 
 # Not on this firmware:
 #   AFS_ENABLE: not on this firmware (optional, fine)
+
+# Channel layout (flight.params.channels): on the board now:
+#   FLTMODE_CH is 6 but config.py mode_channel is 5
+#   config.py kill_channel 6 has RC6_OPTION 0 (nothing), not 31 or 165
+#   config.py authority_channel 7 has RC7_OPTION 0 (nothing), not 46
+#   RC5_OPTION 153 (Arm/Disarm) can arm, disarm or stop the motors from ch5: keep it only if the team wants that switch (the supervisor doesn't watch it)
+# after these changes:
+#   no problems

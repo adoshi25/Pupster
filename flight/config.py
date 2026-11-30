@@ -50,7 +50,7 @@ class FlightConfig:
     throttle_channel: int = 3  # PROPOSAL: ArduPilot default RCMAP_THROTTLE
     yaw_channel: int = 4  # PROPOSAL: ArduPilot default RCMAP_YAW (only used if allow_yaw_override)
     allow_yaw_override: bool = False  # PROPOSAL: off; yaw (turn_in_air) is a later, separate decision
-    mode_channel: int = 5  # PROPOSAL: FLTMODE_CH default 5 (read-only for the supervisor)
+    mode_channel: int = 5  # PROPOSAL: FLTMODE_CH 5 (read-only for the supervisor)
     kill_channel: int = 6  # PROPOSAL: RC6_OPTION = 31 Motor Emergency Stop (read-only)
     authority_channel: int = 7  # PROPOSAL: RC7_OPTION = 46 RC Override Enable (read-only)
     rc_min_channels: int = 7  # PROPOSAL: 4 sticks + mode + kill + authority

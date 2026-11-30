@@ -27,7 +27,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 from pymavlink.dialects.v20 import ardupilotmega as mavlink
 
 from ..config import DEFAULT, MODE_LAND, FlightConfig
-from ..fake_vehicle import MODE_SWITCH_PWM, ScriptedPilot
+from ..fake_vehicle import MODE_SWITCH_PWM, ScriptedPilot, layout_of
 from ..link import MavLink
 from ..params.check import compare, parse_param_file
 from ..params.propose import proposals
@@ -229,6 +229,8 @@ class SitlRun:
         self.obs_t = UdpTransport(base + 1)
         self.sitl = SitlProcess([parm], sup_port=base, obs_port=base + 1, instance=instance)
         self.pilot = pilot or ScriptedPilot(authority=False)
+        if self.pilot.layout is None:
+            self.pilot.layout = layout_of(cfg)
         self.with_supervisor = with_supervisor
         self.supervisor_alive = True
         self.pupper_reports = True

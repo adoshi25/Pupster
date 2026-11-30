@@ -99,12 +99,24 @@ def test_hop_by_hand_climbs_holds_and_lands():
     assert any("Disarming: landed" in e for _, e in sim.vehicle.events)
 
 
-def test_land_disarms_only_with_throttle_at_minimum():
+def test_land_disarms_with_the_stick_centred():
+    """A12, settled in SITL (probes.py a12): LAND disarms after touchdown without the stick at minimum."""
     sim = Sim(pilot=ScriptedPilot(authority=True, lower_throttle_on_touchdown=False))
     arm(sim)
     gcs(sim, 2.0, throttle=1660)
     sim.link.set_mode(MODE_LAND)
     gcs(sim, 6.0, throttle=1500)  # centred, not minimum
+    assert sim.vehicle.landed and not sim.vehicle.armed
+
+
+def test_land_disarm_with_the_stricter_docs_reading():
+    """The option keeps the docs' reading ("if the pilot's throttle is at minimum") for tests that want it."""
+    sim = Sim(pilot=ScriptedPilot(authority=True, lower_throttle_on_touchdown=False))
+    sim.vehicle.land_disarm_needs_min_throttle = True
+    arm(sim)
+    gcs(sim, 2.0, throttle=1660)
+    sim.link.set_mode(MODE_LAND)
+    gcs(sim, 6.0, throttle=1500)
     assert sim.vehicle.landed and sim.vehicle.armed
     gcs(sim, 1.5, throttle=1000)
     assert not sim.vehicle.armed

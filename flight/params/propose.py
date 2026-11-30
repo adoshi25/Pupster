@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from .check import parse_param_file
 from .safety import SafetyParam, load_safety_list
@@ -38,7 +38,7 @@ def proposals(live: Dict[str, float], safety: Sequence[SafetyParam]) -> Tuple[Li
     return changes, notes
 
 
-def render(changes, notes, source: str) -> str:
+def render(changes, notes, source: str, live: Optional[Dict[str, float]] = None) -> str:
     out = [f"# proposed.parm: safety-list values that differ from {source}.",
            "# PROPOSALS for the student: review each, load in the ground station, then export golden.parm.",
            "# Lines marked CHANNEL LAYOUT NOT SETTLED wait for the transmitter's switch layout.", ""]
@@ -48,6 +48,12 @@ def render(changes, notes, source: str) -> str:
         out.append(f"{name},{want:g}")
     if notes:
         out += ["", "# Not on this firmware:"] + [f"#   {n}" for n in notes]
+    if live is not None:
+        from .channels import after, layout_problems
+        before, later = layout_problems(live), layout_problems(after(live, changes))
+        out += ["", "# Channel layout (flight.params.channels): on the board now:"]
+        out += [f"#   {p}" for p in before] or ["#   no problems"]
+        out += ["# after these changes:"] + ([f"#   {p}" for p in later] or ["#   no problems"])
     return "\n".join(out) + "\n"
 
 
@@ -57,7 +63,7 @@ def main(argv: Sequence[str]) -> int:
         return 2
     live = parse_param_file(Path(argv[0]))
     changes, notes = proposals(live, load_safety_list())
-    Path(argv[1]).write_text(render(changes, notes, Path(argv[0]).name))
+    Path(argv[1]).write_text(render(changes, notes, Path(argv[0]).name, live))
     print(f"{len(changes)} changes written to {argv[1]}; {len(notes)} entries not on this firmware")
     return 0
 

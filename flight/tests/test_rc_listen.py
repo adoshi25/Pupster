@@ -164,3 +164,34 @@ def test_statustexts_are_printed_and_a_radio_failsafe_is_noted():
     for f in fc.written:
         (m,) = mavlink.MAVLink(None).parse_buffer(f)
         assert m.get_type() == "COMMAND_LONG" and m.command == mavlink.MAV_CMD_REQUEST_MESSAGE
+
+
+def test_switch_order_suggests_a_layout():
+    n = itertools.count()
+
+    def flips(t):  # mode on ch6 (3-pos), then kill on ch8, then authority on ch7
+        ch = list(BASE)
+        ch[5] = 1025 if t < 1 else (1500 if t < 2 else 2000)
+        ch[7] = 2000 if t >= 3 else 1000
+        ch[6] = 2000 if t >= 5 else 1000
+        ch[0] = 1519 + next(n) % 3  # a stick that jitters by a couple of microseconds
+        return ch
+    res, _, _ = run(flips, seconds=7.0)
+    text = rc_listen.summary(res)
+    assert "first moved: ch6 at" in text and text.index("ch6 at") < text.index("ch8 at") < text.index("ch7 at")
+    assert "--set mode=6 kill=8 authority=7" in text
+    assert "ch1 2" in text  # jitter of the first stick, held
+
+
+def test_a_frozen_receiver_shows_as_a_long_frozen_stretch():
+    n = itertools.count()
+
+    def held(t):  # jitters while the transmitter is on, then every value frozen from t=4 (hold on link loss)
+        ch = list(BASE)
+        if t < 4:
+            ch[0] = 1519 + next(n) % 2
+        return ch
+    res, _, _ = run(held, seconds=8.0)
+    secs, start, _ = res["longest_frozen"]
+    assert secs > 3.5 and 3.7 <= start <= 4.2  # starts at the last jittered sample (10 Hz polling)
+    assert "exactly frozen: " in rc_listen.summary(res)

@@ -31,12 +31,15 @@ Pack: 5200 mAh 100C 6S. A 3 s hop costs ~90 mAh and ~8 s armed (fake; measure th
 ## Abort calls
 - "AUTHORITY": pilot switches authority OFF and flies (supervisor goes PASSIVE, sends nothing more).
 - "LAND": operator calls `land`, or pilot flips to LAND.
+- "CLIMBING": it keeps climbing past the target, even in LAND. The supervisor lands on this itself (altitude vs vertical speed, D-baro-1), but LAND trusts the same bad estimate. Pilot: authority OFF, mode switch to STABILIZE, fly it down.
 - "KILL": kill switch, only for the cases written down before the flight.
+  A kill in the air drops the robot: about 4 m/s at the ground from 0.9 m in SITL (A24), onto the LiPo under Pupper.
 
 ## Go / no-go to repeat
-- Go: height within 0.5 ± 0.2 m, held, landed and disarmed by itself, no unexpected state changes.
+- Go: height within 0.5 ± 0.2 m, held, landed and disarmed by itself, no unexpected state changes, pack and Pupper's underside unmarked after landing.
 - No-go: any FAULT, PASSIVE you didn't intend, overshoot past 1.0 m, drift the pilot couldn't hold. Stop, keep the logs.
 
 ## Record
 Per hop: time, supervisor timeline (`recent_events` in `flight_status`), peak height, mAh and armed seconds used,
 loaded V/cell at hold, outcome. Keep the ArduPilot .bin log and the service log.
+Run `python -m flight.tools.flight_log <log>.BIN` on the .bin; any WARNING is a stop until it's understood.

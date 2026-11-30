@@ -34,6 +34,11 @@
   reason: The pilot's flight mode switch; the supervisor never overrides it.
   doc: https://ardupilot.org/copter/docs/flight-modes.html
   verify: CHANNEL LAYOUT NOT SETTLED (the board has FLTMODE_CH 6; settle with the transmitter in hand and keep config.py's mode/kill/authority channels equal). Verify the name for the installed version.
+- name: RC5_OPTION
+  value: 0
+  reason: The mode switch's channel can't also carry an aux function, or ArduPilot refuses to arm ("Mode channel and RC5_OPTION conflict"). The board has 153 (Arm/Disarm switch) on ch5.
+  doc: https://ardupilot.org/copter/docs/common-auxiliary-functions.html
+  verify: CHANNEL LAYOUT NOT SETTLED (follows FLTMODE_CH; flight.params.channels moves it). Decide with the team whether the ch5 arm/disarm switch is wanted somewhere else. Verify the name for the installed version.
 - name: FLTMODE1
   value: 0
   reason: Mode switch low = Stabilize.
