@@ -229,6 +229,14 @@ def check_telemetry_fresh(t: Telemetry, max_age: float, heartbeat_max_age: Optio
     return None
 
 
+def check_prearm(t: Telemetry) -> Reason:
+    """ArduPilot's own pre-arm checks (SYS_STATUS PREARM_CHECK). Seen in SITL: arming early after boot
+    fails with "Accels inconsistent"; asking for authority then would end in FAULT, so wait here."""
+    if t.prearm_ok is False:
+        return "ArduPilot's own pre-arm checks are failing (its PreArm messages say why); wait or fix that first"
+    return None
+
+
 def preflight_reasons(t: Telemetry, cfg: FlightConfig, *, param_differences: Optional[Sequence[str]],
                       ground_altitudes: Sequence[float], pupper: Optional[PupperReport],
                       worst_loop_period_s: Optional[float], pack: Optional[PackState] = None) -> List[str]:
@@ -250,6 +258,7 @@ def preflight_reasons(t: Telemetry, cfg: FlightConfig, *, param_differences: Opt
         check_pack(t, cfg, pack),
         check_rc_link(t, cfg),
         check_kill_switch(t, cfg),
+        check_prearm(t),
         check_mode_althold(t, cfg),
         check_disarmed(t, cfg),
         check_pupper(pupper, t.now, cfg),

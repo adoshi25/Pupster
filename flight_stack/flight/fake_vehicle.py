@@ -38,7 +38,7 @@ MODE_SWITCH_PWM = {MODE_STABILIZE: 1100, MODE_ALT_HOLD: 1425, MODE_LAND: 1900}  
 DEFAULT_PARAMS: Dict[str, float] = {
     "SYSID_THISMAV": 1, "SYSID_MYGCS": 255,
     "RC_OVERRIDE_TIME": 1.0,  # proposal; ArduPilot default 3.0
-    "FS_GCS_ENABLE": 5, "FS_GCS_TIMEOUT": 2.0,  # proposal; ArduPilot default timeout 5 s
+    "FS_GCS_ENABLE": 5, "FS_GCS_TIMEOUT": 2.0, "FS_OPTIONS": 0,  # proposal; ArduPilot default timeout 5 s
     "FS_THR_ENABLE": 3, "RC_FS_TIMEOUT": 1.0,
     "THR_DZ": 100, "PILOT_SPEED_UP": 250, "PILOT_SPEED_DN": 0,  # cm/s; DN 0 = use UP
     "LAND_SPEED": 35,  # cm/s (LAND_SPD_MS on 4.7)
@@ -48,7 +48,8 @@ DEFAULT_PARAMS: Dict[str, float] = {
     "BATT_LOW_VOLT": 21.0, "BATT_CRT_VOLT": 20.4, "BATT_FS_LOW_ACT": 1, "BATT_FS_CRT_ACT": 1, "BATT_LOW_TIMER": 5,
     "BATT_FS_VOLTSRC": 1, "BATT_CAPACITY": 5200, "BATT_LOW_MAH": 1300, "BATT_CRT_MAH": 780,
     "BATT_ARM_VOLT": 24.0, "BATT_ARM_MAH": 1700,
-    "FENCE_ENABLE": 1, "FENCE_TYPE": 1, "FENCE_ALT_MAX": 2.0, "FENCE_ACTION": 2,
+    "FENCE_ENABLE": 1, "FENCE_TYPE": 1, "FENCE_ALT_MAX": 2.0, "FENCE_ACTION": 2, "FENCE_MARGIN": 1.0,
+    "AVOID_ENABLE": 3,
     "RC5_OPTION": 0, "RC6_OPTION": 31, "RC7_OPTION": 46, "FLTMODE_CH": 5,
     "FLTMODE1": 0, "FLTMODE3": 2, "FLTMODE4": 2, "FLTMODE6": 9, "FS_EKF_ACTION": 1,
     "ANGLE_MAX": 2000, "ARMING_CHECK": 1, "COMPASS_ENABLE": 0, "LOG_BITMASK": 176126,
@@ -245,7 +246,14 @@ class FakeVehicle:
         dn = (self.params["PILOT_SPEED_DN"] or self.params["PILOT_SPEED_UP"]) / 100.0
         top, bottom = 1500 + dz, 1500 - dz
         if thr > top:
-            return up * (thr - top) / (2000 - top)
+            rate = up * (thr - top) / (2000 - top)
+            # AC_Avoid::adjust_velocity_z (AVOID_ENABLE bit 1 "stop at fence"): no climbing past
+            # FENCE_ALT_MAX - FENCE_MARGIN. Found in SITL: margin 2 with a 2 m fence = no climb at all.
+            if (self.params.get("FENCE_ENABLE") and int(self.params.get("FENCE_TYPE", 0)) & 1
+                    and int(self.params.get("AVOID_ENABLE", 0)) & 1):
+                safe = self.params["FENCE_ALT_MAX"] - self.params.get("FENCE_MARGIN", 2.0)
+                rate = min(rate, max(0.0, (safe - self.ekf_alt) * 1.0))  # slows to a stop at the safe altitude
+            return rate
         if thr < bottom:
             return -dn * (bottom - thr) / (bottom - 1000)
         return 0.0
@@ -437,6 +445,10 @@ class FakeVehicle:
             self.log("GCS Failsafe")
             if self.landed or (self.mode == MODE_STABILIZE and self.throttle_low()):
                 self.disarm("GCS failsafe while landed")
+            elif int(self.params.get("FS_OPTIONS", 16)) & 16 and self.mode in (MODE_STABILIZE, MODE_ALT_HOLD):
+                # events.cpp: FS_OPTIONS bit 4 (the 4.7.3 default, 16) = "Continuing Pilot Control" in
+                # pilot-controlled modes. Found in SITL: with it set, nothing lands the drone.
+                self.log("GCS Failsafe - Continuing Pilot Control")
             elif self.params["FS_GCS_ENABLE"] == 5:
                 self.set_mode(MODE_LAND, "GCS failsafe")
         # Radio failsafe: https://ardupilot.org/copter/docs/radio-failsafe.html (A21, A25)

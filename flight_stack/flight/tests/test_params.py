@@ -109,3 +109,16 @@ def test_propose_uses_the_firmwares_names_and_units(tmp_path):
     assert any("AFS_ENABLE" in n and "optional" in n for n in notes)
     text = render(changes, notes, "live.parm")
     assert parse_param_text(text)["LAND_SPD_MS"] == 0.35
+
+
+def test_supervisor_asks_for_both_old_and_47_names():
+    """A 4.7 board answers only the new names (seen in SITL: SYSID_MYGCS -> PARAM_ERROR, MAV_GCS_SYSID answered)."""
+    from flight.params.safety import load_safety_list, request_names
+
+    safety = load_safety_list()
+    names = request_names(safety)
+    for p in safety:
+        assert p.name in names
+        if p.alt_name:
+            assert p.alt_name in names
+    assert "MAV_GCS_SYSID" in names and "ATC_ANGLE_MAX" in names and len(names) == len(set(names))

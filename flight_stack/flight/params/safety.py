@@ -38,3 +38,13 @@ def load_safety_list(path: Path = SAFETY_FILE) -> List[SafetyParam]:
                                alt_value=None if item.get("alt_value") is None else float(item["alt_value"]),
                                optional=bool(item.get("optional", False))))
     return out
+
+
+def request_names(safety: List[SafetyParam]) -> List[str]:
+    """Every name to ask the flight controller for: old and 4.7 names (alt_name), so either firmware answers."""
+    out: List[str] = []
+    for p in safety:
+        for n in p.names():
+            if n not in out:
+                out.append(n)
+    return out

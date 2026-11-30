@@ -19,7 +19,7 @@ from typing import Callable, Dict, List, Optional
 from .config import DEFAULT, MODE_LAND, MODE_STABILIZE, FlightConfig
 from .fake_vehicle import ScriptedPilot
 from .params.check import compare
-from .params.safety import load_safety_list
+from .params.safety import load_safety_list, request_names
 from .sim import Sim
 from .supervisor import State, Supervisor
 
@@ -48,7 +48,7 @@ def build(gps: bool, cfg: FlightConfig = DEFAULT, *, pupper_reports: bool = True
     sim = Sim(cfg, gps=gps, udp=udp, pilot=pilot or ScriptedPilot(authority=False), **vehicle_kw)
     safety = load_safety_list()
     golden = {k: v for k, v in sim.vehicle.params.items()}  # the fake's params are the golden file here
-    sup = Supervisor(sim.link, cfg, sim.clock, param_names=[s.name for s in safety],
+    sup = Supervisor(sim.link, cfg, sim.clock, param_names=request_names(safety),
                      param_check=lambda live: compare(live, golden, safety, require_all=True))
     sim.supervisor = sup
     sim.pupper_reports = pupper_reports

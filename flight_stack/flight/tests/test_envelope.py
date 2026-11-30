@@ -362,3 +362,15 @@ def test_hop_request(h, hold, ok):
     assert (r is None) == ok
     if not ok:
         assert "0.5" in r or "5 s" in r
+
+
+def test_prearm_failing_blocks_preflight_unknown_does_not():
+    from dataclasses import replace
+
+    from flight import envelope as E
+    from flight.telemetry import Telemetry
+
+    t = Telemetry(now=0.0)
+    assert E.check_prearm(replace(t, prearm_ok=False))
+    assert E.check_prearm(replace(t, prearm_ok=True)) is None
+    assert E.check_prearm(t) is None  # not reported (older firmware, the fake): no opinion

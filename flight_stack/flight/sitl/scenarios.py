@@ -1,0 +1,413 @@
+"""The 13 end-to-end scenarios against ArduCopter SITL (real ArduPilot code), GPS off and on.
+
+    python -m flight.sitl.scenarios            # all 26 runs, 4 SITL instances in parallel, writes RESULTS_SITL.md
+    python -m flight.sitl.scenarios full_hop   # one scenario, both GPS settings
+
+Same rows as flight/scenarios.py (the fake vehicle). Differences, because SITL is
+real ArduPilot in real time:
+- the safety pilot's transmitter goes into SITL's simulated receiver, not MAVLink;
+- faults are SIM_ parameters set through flight.sitl.params (our SITL only);
+- checks read ArduPilot's own state (heartbeat mode/armed, RC_CHANNELS, status
+  texts) and SITL's true position (SIM_STATE), not the fake's internals.
+"""
+
+from __future__ import annotations
+
+import multiprocessing as mp
+import sys
+import traceback
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Dict, List, Optional
+
+from ..config import MODE_LAND, MODE_STABILIZE
+from ..fake_vehicle import ScriptedPilot
+from ..supervisor import State
+from .harness import SitlRun
+
+HOP_HEIGHT, HOP_HOLD = 0.5, 3.0
+
+
+@dataclass
+class Outcome:
+    name: str
+    gps: bool
+    passed: bool
+    summary: str
+    checks: Dict[str, bool] = field(default_factory=dict)
+    timeline: List[str] = field(default_factory=list)
+    facts: Dict[str, object] = field(default_factory=dict)  # measurements for ASSUMPTIONS.md
+    key: str = ""
+
+
+def start(r: SitlRun) -> None:
+    if not r.wait_ready(150):
+        raise RuntimeError(f"supervisor never became ready: {r.last_failing}")
+
+
+def hop_and_hand_over(r: SitlRun, after_s: float = 2.0) -> None:
+    reply = r.supervisor.request_hop(HOP_HEIGHT, HOP_HOLD)
+    assert reply.ok, reply.message
+    r.pilot.at(r.clock() + after_s, "authority ON", lambda p: setattr(p, "authority", True))
+
+
+def in_hold(r: SitlRun, seconds: float = 1.0) -> None:
+    assert r.run_to_state(State.HOLD, 30), r.supervisor.status()
+    r.run(seconds)
+
+
+def finish(name: str, r: SitlRun, checks: Dict[str, bool], summary: str, **facts) -> Outcome:
+    if r.supervisor.state not in (State.LANDED, State.READY, State.FAULT) or r.vehicle.armed:
+        r.settle(90)
+    checks = {**checks, **r.common_checks()}
+    facts.setdefault("max_z", round(r.vehicle.max_z, 2))
+    return Outcome(name, r.gps, all(checks.values()), summary, checks, r.timeline(), facts)
+
+
+def hb_period(r: SitlRun) -> Optional[float]:
+    """Mean HEARTBEAT period the supervisor's link saw (A28: does ArduPilot honour the 4 Hz request?)."""
+    ts = getattr(r, "_hb_times", [])
+    return None if len(ts) < 5 else (ts[-1] - ts[0]) / (len(ts) - 1)
+
+
+def watch_heartbeats(r: SitlRun) -> None:
+    r._hb_times = []
+    last = [None]
+
+    def obs(s):
+        hb = s.link.last("HEARTBEAT")
+        age = s.link.age("HEARTBEAT")
+        if hb is not None and age is not None:
+            t = s.clock() - age
+            if last[0] is None or t - last[0] > 1e-3:
+                last[0] = t
+                s._hb_times.append(t)
+                del s._hb_times[:-200]
+    r.observers.append(obs)
+
+
+# ============================================================ scenarios
+def full_hop(gps: bool, inst: int) -> Outcome:
+    with SitlRun(gps, instance=inst) as r:
+        watch_heartbeats(r)
+        start(r)
+        hop_and_hand_over(r)
+        r.run_to_state(State.HOLD, 30)
+        t0 = r.clock()
+        r.run_to_state(State.LANDING, 10)
+        held = r.clock() - t0
+        rc3_in_hold = r.vehicle.rc[2] if r.vehicle.rc else None
+        r.settle(60)
+        s = r.supervisor
+        return finish("Full hop: 0.5 m, hold 3 s, land, disarm", r, {
+            "reached 0.5 m": r.vehicle.max_z >= 0.45,
+            "held about 3 s": 2.9 <= held <= 3.4,
+            "supervisor LANDED": s.state == State.LANDED and "landed and disarmed" in s.last_outcome,
+        }, f"peak {r.vehicle.max_z:.2f} m, held {held:.1f} s, {s.last_outcome}",
+            heartbeat_period_s=hb_period(r), rc3_seen_during_override=rc3_in_hold)
+
+
+def supervisor_killed(gps: bool, inst: int) -> Outcome:
+    with SitlRun(gps, instance=inst) as r:
+        start(r)
+        hop_and_hand_over(r)
+        in_hold(r)
+        r.pilot.throttle = 1530  # inside the deadzone (no climb), but not the 1500 the supervisor holds
+        r.run(0.3)
+        killed = r.clock()
+        r.kill_supervisor()
+        released = land_at = None
+        for _ in range(int(90 / r.dt)):
+            r.step()
+            if released is None and r.vehicle.rc and r.vehicle.rc[2] == r.pilot.throttle:
+                released = r.clock() - killed
+            if land_at is None and r.vehicle.mode == MODE_LAND:
+                land_at = r.clock() - killed
+            if not r.vehicle.armed and r.vehicle.landed:
+                break
+        gcs_text = r.vehicle.text_seen("GCS Failsafe", killed)
+        return finish("Supervisor killed mid-hold", r, {
+            "throttle back to the pilot's stick within RC_OVERRIDE_TIME": released is not None and released <= 1.3,
+            "GCS failsafe switched to LAND": gcs_text and land_at is not None,
+            "GCS failsafe within FS_GCS_TIMEOUT": land_at is not None and land_at <= 2.6,
+        }, f"override released after {released if released is None else round(released, 2)} s; "
+           f"GCS failsafe LAND after {land_at if land_at is None else round(land_at, 2)} s (text seen: {gcs_text})",
+            override_release_s=released, gcs_failsafe_s=land_at)
+
+
+def telemetry_freeze(gps: bool, inst: int) -> Outcome:
+    with SitlRun(gps, instance=inst) as r:
+        start(r)
+        hop_and_hand_over(r)
+        in_hold(r)
+        frozen = r.clock()
+        r.sniffer.drop_incoming = True
+        r.run_to_state(State.LANDING, 2.0)
+        reacted = r.clock() - frozen
+        reason = r.supervisor.land_reason or ""
+        r.run(8.0)
+        r.sniffer.drop_incoming = False
+        sent_land = any(t >= frozen for t in r.sniffer.mode_commands())
+        return finish("Telemetry freeze", r, {
+            "LANDING within 0.4 s": r.supervisor.state != State.HOLD and reacted <= 0.4,
+            "reason names the 0.3 s limit": "0.3 s" in reason,
+            "supervisor sent LAND and ArduPilot took it": sent_land and any(
+                m == MODE_LAND for t, m in r.vehicle.mode_changes if t >= frozen),
+        }, f"LANDING after {reacted:.2f} s: {reason}")
+
+
+def authority_off(gps: bool, inst: int) -> Outcome:
+    with SitlRun(gps, instance=inst) as r:
+        start(r)
+        hop_and_hand_over(r)
+        in_hold(r)
+        r.pilot.throttle = 1530  # inside the deadzone, distinguishable from the supervisor's 1500
+        r.run(0.3)
+        t_off = r.clock()
+        r.pilot.authority = False
+        back = None
+        for _ in range(int(2.0 / r.dt)):
+            r.step()
+            if back is None and r.vehicle.rc and r.vehicle.rc[2] == r.pilot.throttle:
+                back = r.clock() - t_off
+        r.pilot.at(r.clock() + 0.5, "mode switch to LAND", lambda p: setattr(p, "mode", MODE_LAND))
+        r.settle(60)
+        after = sorted(set(r.sniffer.types_after(t_off + 0.2)))
+        reason = r.supervisor.passive_reason or ""
+        return finish("Authority switched off mid-hold", r, {
+            "PASSIVE": "authority off" in reason,
+            "only heartbeats after PASSIVE": set(after) <= {"HEARTBEAT"},
+            "pilot's throttle within 0.3 s": back is not None and back <= 0.3,
+        }, f"PASSIVE ({reason}); pilot's throttle back after {back if back is None else round(back, 2)} s; "
+           f"afterwards the supervisor sent only {after}", authority_off_to_pilot_throttle_s=back)
+
+
+def mode_changed(gps: bool, inst: int) -> Outcome:
+    with SitlRun(gps, instance=inst) as r:
+        start(r)
+        hop_and_hand_over(r)
+        in_hold(r)
+        t0 = r.clock()
+        r.pilot.throttle = 1400  # Stabilize: manual throttle, the pilot holds roughly hover (hover is ~0.39)
+        r.pilot.mode = MODE_STABILIZE
+        r.run_to_state(State.PASSIVE, 1.0)
+        reason = r.supervisor.passive_reason or ""
+        r.pilot.at(r.clock() + 1.0, "mode switch to LAND", lambda p: setattr(p, "mode", MODE_LAND))
+        r.settle(60)
+        return finish("Mode changed by the pilot", r, {
+            "PASSIVE": "STABILIZE" in reason or "moved the mode switch" in reason,
+            "supervisor never changed mode afterwards": not [t for t in r.sniffer.mode_commands() if t > t0],
+        }, f"PASSIVE: {reason}")
+
+
+def low_battery(gps: bool, inst: int) -> Outcome:
+    with SitlRun(gps, instance=inst) as r:
+        start(r)
+        hop_and_hand_over(r)
+        r.run_to_state(State.CLIMB, 30)
+        t0 = r.clock()
+        r.set_sim("SIM_BATT_VOLTAGE", 20.7)  # a tired pack: 3.45 V/cell, above the 3.3 floor
+        r.run_to_state(State.LANDING, 15)
+        reason = r.supervisor.land_reason or ""
+        ap_fs = r.vehicle.text_seen("Battery", t0)
+        r.settle(60)
+        return finish("Low battery", r, {"LANDED because of the battery": "V/cell" in reason},
+                      f"LANDING: {reason} (ArduPilot battery failsafe text seen: {ap_fs})")
+
+
+def climb_timeout(gps: bool, inst: int) -> Outcome:
+    with SitlRun(gps, instance=inst, extra_params={"PILOT_SPD_UP": 0.03}) as r:  # far too weak a climb
+        start(r)
+        hop_and_hand_over(r)
+        r.run_to_state(State.LANDING, 30)
+        reason = r.supervisor.land_reason or ""
+        r.settle(60)
+        return finish("Climb timeout", r, {"climb timeout after 10 s": "climb timeout" in reason and "10 s" in reason},
+                      f"LANDING: {reason}")
+
+
+def altitude_ceiling(gps: bool, inst: int) -> Outcome:
+    """A strong updraft (SITL vertical wind) during the hold."""
+    with SitlRun(gps, instance=inst) as r:
+        start(r)
+        hop_and_hand_over(r)
+        in_hold(r, 0.5)
+        r.set_sim("SIM_WIND_DIR_Z", 90)  # straight up
+        r.set_sim("SIM_WIND_SPD", 12)
+        r.run(3.0, until=lambda s: s.supervisor.state == State.LANDING)
+        reason = r.supervisor.land_reason or ""
+        r.set_sim("SIM_WIND_SPD", 0)
+        r.settle(60)
+        landed_on_alt = "above target" in reason or "ceiling" in reason
+        return finish("Altitude above target + margin", r, {
+            "no altitude excursion past the limits, or LANDING on them": landed_on_alt or r.vehicle.max_z < 1.0,
+        }, f"{'LANDING: ' + reason if reason else 'hop ended: ' + r.supervisor.last_outcome} "
+           f"(peak {r.vehicle.max_z:.2f} m; ArduPilot's AltHold and fence avoidance at 1.0 m resisted the updraft)")
+
+
+def radio_loss(gps: bool, inst: int) -> Outcome:
+    with SitlRun(gps, instance=inst) as r:
+        start(r)
+        hop_and_hand_over(r)
+        in_hold(r)
+        t0 = r.clock()
+        r.pilot.radio_ok = False
+        r.set_sim("SIM_RC_FAIL", 1)  # no pulses
+        r.run_to_state(State.LANDING, 3.0)
+        reason = r.supervisor.land_reason or ""
+        r.run(3.0)
+        ap_fs = r.vehicle.text_seen("Radio Failsafe", t0)
+        r.settle(60)
+        return finish("Safety pilot's radio lost", r, {
+            "supervisor landed on radio loss": "radio" in reason.lower() or "rc" in reason.lower(),
+            "ArduPilot radio failsafe also fired": ap_fs,
+        }, f"LANDING: {reason}; ArduPilot radio failsafe: {ap_fs}", ap_radio_failsafe_with_overrides=ap_fs)
+
+
+def baro_bad(gps: bool, inst: int) -> Outcome:
+    with SitlRun(gps, instance=inst) as r:
+        start(r)
+        hop_and_hand_over(r)
+        in_hold(r)
+        r.set_sim("SIM_BARO_DISABLE", 1)
+        r.set_sim("SIM_BAR2_DISABLE", 1)
+        r.run_to_state(State.LANDING, 5.0)
+        reason = r.supervisor.land_reason or ""
+        r.run(2.0)
+        r.set_sim("SIM_BARO_DISABLE", 0)
+        r.set_sim("SIM_BAR2_DISABLE", 0)
+        r.settle(60)
+        return finish("Barometer / EKF goes bad", r, {
+            "LANDING on EKF or barometer health": "EKF" in reason or "baro" in reason.lower(),
+        }, f"LANDING: {reason}")
+
+
+def robot_server_crash(gps: bool, inst: int) -> Outcome:
+    with SitlRun(gps, instance=inst) as r:
+        start(r)
+        hop_and_hand_over(r)
+        in_hold(r, 0.2)
+        r.pupper_reports = False
+        r.settle(60)
+        return finish("Robot server / Gemini goes away mid-hop", r, {
+            "hop finished normally": "hold of 3 s done" in r.supervisor.last_outcome,
+        }, r.supervisor.last_outcome)
+
+
+def wind_pilot_corrects(gps: bool, inst: int) -> Outcome:
+    with SitlRun(gps, instance=inst, pilot=ScriptedPilot(authority=False, correct_drift=True),
+                 extra_params={"SIM_WIND_SPD": 1.1, "SIM_WIND_DIR": 270}) as r:
+        start(r)
+        hop_and_hand_over(r)
+        max_d = 0.0
+        for _ in range(int(90 / r.dt)):
+            r.step()
+            max_d = max(max_d, r.vehicle.distance_from_takeoff())
+            if not r.vehicle.armed and r.supervisor.state == State.LANDED:
+                break
+        return finish("Wind drift, the pilot corrects", r, {
+            "hop finished normally": "hold of 3 s done" in r.supervisor.last_outcome,
+            "stayed within 3 m": max_d < 3.0,
+        }, f"max {max_d:.2f} m from takeoff; {r.supervisor.last_outcome}")
+
+
+def wind_drift_uncorrected(gps: bool, inst: int) -> Outcome:
+    with SitlRun(gps, instance=inst, pilot=ScriptedPilot(authority=False, correct_drift=False),
+                 extra_params={"SIM_WIND_SPD": 4.0, "SIM_WIND_DIR": 270}) as r:
+        start(r)
+        hop_and_hand_over(r)
+        r.run(40, until=lambda s: s.supervisor.state in (State.LANDING, State.LANDED))
+        reason = r.supervisor.land_reason or r.supervisor.last_outcome
+        d = r.vehicle.distance_from_takeoff()
+        r.settle(60)
+        if gps:
+            checks = {"LANDING on drift past the 3 m radius": "drift" in reason}
+            summary = f"LANDING: {reason} (true drift {d:.1f} m)"
+        else:
+            checks = {"no GPS: no drift check (expected), hop ends normally": "hold of 3 s done" in reason}
+            summary = (f"no drift check without GPS; drifted {r.vehicle.distance_from_takeoff():.1f} m "
+                       f"(the pilot and the tether are the only protection)")
+        return finish("Wind drift, the pilot doesn't correct", r, checks, summary)
+
+
+SCENARIOS: List[Callable[[bool, int], Outcome]] = [
+    full_hop, supervisor_killed, telemetry_freeze, authority_off, mode_changed, low_battery, climb_timeout,
+    altitude_ceiling, radio_loss, baro_bad, robot_server_crash, wind_pilot_corrects, wind_drift_uncorrected,
+]
+
+
+def _run_one(job) -> Outcome:
+    name, gps, inst = job
+    fn = next(f for f in SCENARIOS if f.__name__ == name)
+    try:
+        o = fn(gps, inst)
+    except Exception as e:  # report, don't hide
+        o = Outcome(name, gps, False, f"ERROR: {type(e).__name__}: {e}",
+                    timeline=traceback.format_exc().splitlines()[-8:])
+    o.key = name
+    return o
+
+
+def _worker(args):
+    jobs, inst, q = args
+    for job in jobs:
+        q.put(_run_one((job[0], job[1], inst)))
+
+
+def run_all(names: Optional[List[str]] = None, parallel: int = 4) -> List[Outcome]:
+    jobs = [(f.__name__, gps) for f in SCENARIOS if not names or f.__name__ in names for gps in (False, True)]
+    if parallel <= 1:
+        return [_run_one((n, g, 0)) for n, g in jobs]
+    q = mp.Manager().Queue()
+    buckets = [jobs[i::parallel] for i in range(parallel)]
+    with mp.Pool(parallel) as pool:
+        res = pool.map_async(_worker, [(b, i, q) for i, b in enumerate(buckets)])
+        out = []
+        while len(out) < len(jobs):
+            o = q.get()
+            print(("PASS " if o.passed else "FAIL ") + f"{o.name} (GPS {'on' if o.gps else 'off'}): {o.summary}",
+                  flush=True)
+            out.append(o)
+        res.get()
+    order = {(n, g): i for i, (n, g) in enumerate(jobs)}
+    return sorted(out, key=lambda o: order.get((o.key, o.gps), 0))
+
+
+def write_results(outcomes: List[Outcome], path: Path) -> None:
+    lines = [
+        "# End-to-end results against ArduCopter SITL (Copter-4.7.3)",
+        "",
+        "Generated by `python -m flight.sitl.scenarios`. The real supervisor and MAVLink link against ArduPilot's",
+        "own code in SITL, in real time. The safety pilot's transmitter goes into SITL's simulated receiver; faults",
+        "are SIM_ parameters. Same rows and layout as `RESULTS.md` (the fake vehicle).",
+        "",
+        "| Scenario | GPS | Result | What happened |",
+        "|---|---|---|---|",
+    ]
+    for o in outcomes:
+        mark = "PASS" if o.passed else "FAIL: " + (", ".join(k for k, v in o.checks.items() if not v) or o.summary)
+        lines.append(f"| {o.name} | {'on' if o.gps else 'off'} | {mark} | {o.summary.replace('|', '/')} |")
+    lines += ["", f"{sum(o.passed for o in outcomes)} of {len(outcomes)} scenario runs passed.", "",
+              "Checks on every run: never overrode a channel other than 3, never wrote a parameter, never forced",
+              "arming, ended disarmed on the ground, never above the 1.5 m test ceiling (SITL's true altitude).", "",
+              "## Measurements", ""]
+    for o in outcomes:
+        if o.facts:
+            lines.append(f"- {o.name} (GPS {'on' if o.gps else 'off'}): " +
+                         ", ".join(f"{k}={v}" for k, v in o.facts.items()))
+    lines += ["", "## Timelines of failed runs", ""]
+    for o in outcomes:
+        if not o.passed:
+            lines += [f"### {o.name} (GPS {'on' if o.gps else 'off'})", "", "```", *o.timeline[-40:], "```", ""]
+    path.write_text("\n".join(lines) + "\n")
+
+
+if __name__ == "__main__":
+    names = sys.argv[1:] or None
+    outs = run_all(names)
+    if not names:
+        write_results(outs, Path(__file__).resolve().parents[2] / "RESULTS_SITL.md")
+    for o in outs:
+        if not o.passed:
+            print(f"--- {o.name} (GPS {'on' if o.gps else 'off'})\n" + "\n".join(o.timeline[-30:]))
+    sys.exit(0 if all(o.passed for o in outs) else 1)

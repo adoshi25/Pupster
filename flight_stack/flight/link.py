@@ -62,6 +62,9 @@ class OverrideRefused(ValueError):
     """The link was asked to override a channel or value it must never send."""
 
 
+PREARM_BIT = getattr(mavlink, "MAV_SYS_STATUS_PREARM_CHECK", 0x10000000)  # ArduPilot's own pre-arm checks
+
+
 def baro_height_m(press_hpa: float, ground_hpa: float) -> float:
     """Height above the ground reference from static pressure (standard atmosphere)."""
     return 44330.0 * (1.0 - (press_hpa / ground_hpa) ** 0.190295)
@@ -205,7 +208,9 @@ class MavLink:
                       sys_status_age=self.age("SYS_STATUS"),
                       baro_healthy=bool(sys_status.onboard_control_sensors_health & baro),
                       rc_receiver_healthy=(bool(sys_status.onboard_control_sensors_health & rc)
-                                           if sys_status.onboard_control_sensors_present & rc else None))
+                                           if sys_status.onboard_control_sensors_present & rc else None),
+                      prearm_ok=(bool(sys_status.onboard_control_sensors_health & PREARM_BIT)
+                                 if sys_status.onboard_control_sensors_present & PREARM_BIT else None))
         batt = self.last("BATTERY_STATUS")
         if batt is not None and batt.current_consumed >= 0:
             kw.update(battery_used_mah=float(batt.current_consumed))
