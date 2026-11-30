@@ -107,6 +107,7 @@ class Supervisor:
         self._ground_alts: Deque[Tuple[float, float]] = collections.deque()
         # (t, altitude, climb rate) while airborne, for the altitude-vs-climb check (D-baro-1)
         self._vertical: Deque[Tuple[float, float, float]] = collections.deque()
+        self._vertical_source: Optional[str] = None
         # the current hop
         self.height_m = 0.0
         self.hold_s = 0.0
@@ -117,6 +118,8 @@ class Supervisor:
         self.takeoff_gps: Optional[Tuple[float, float]] = None
         self.hold_started: Optional[float] = None
         self.land_reason = ""
+        self.pilot_action = ""  # something only the safety pilot can do now, for flight_status (D-land-1)
+        self._down_since: Optional[float] = None
         self.land_confirmed = False
         self._last_land_cmd = -1e9
         self._last_disarm_cmd = -1e9
@@ -243,6 +246,7 @@ class Supervisor:
                 "last_outcome": self.last_outcome,
                 "passive_reason": self.passive_reason if self.state == State.PASSIVE else None,
                 "fault_reason": self.fault_reason,
+                "pilot_action": (self.pilot_action or None) if self.state == State.LANDING else None,
                 "recent_events": [f"{e[0]:.2f} {e[1]}: {e[2]}" for e in list(self.events)[-8:]],
             }
 
@@ -447,6 +451,7 @@ class Supervisor:
             self.link.set_mode(MODE_LAND)
             self._last_land_cmd = now
         on_ground = t.landed_state == LANDED_ON_GROUND and (t.landed_age or 0) <= 1.0
+        self._check_stuck_on_ground(t, now, on_ground)
         if not on_ground:
             self._on_ground_since = None
         elif self._on_ground_since is None:
@@ -456,6 +461,23 @@ class Supervisor:
             self.link.disarm()  # a backup: LAND should disarm by itself
             self._last_disarm_cmd = now
             self._event("on the ground: backup disarm sent")
+
+    def _check_stuck_on_ground(self, t: Telemetry, now: float, ardupilot_landed: bool) -> None:
+        """D-land-1: down by every measure we have, but ArduPilot's land detector hasn't fired (it then refuses
+        our disarm). Only the pilot can stop it: say so once, loudly."""
+        down = (not ardupilot_landed and t.armed and t.altitude is not None
+                and t.altitude.value_m <= self.cfg.stuck_ground_alt_m
+                and t.climb_mps is not None and abs(t.climb_mps) <= self.cfg.stuck_ground_climb_mps)
+        if not down:
+            self._down_since = None
+            return
+        if self._down_since is None:
+            self._down_since = now
+        if now - self._down_since >= self.cfg.stuck_ground_s and not self.pilot_action:
+            self.pilot_action = (f"on the ground {self.cfg.stuck_ground_s:g} s but ArduPilot hasn't detected the landing "
+                                 "(wind or a slope?) and refuses a disarm: pilot, KILL switch to stop the motors")
+            self._event(self.pilot_action)
+            log.warning(self.pilot_action)
 
     # ================================================================ helpers
     def _preflight(self, t: Telemetry) -> List[str]:
@@ -496,6 +518,9 @@ class Supervisor:
         if not fresh:
             self._vertical.clear()
             return
+        if self._vertical_source != t.altitude.source:
+            self._vertical.clear()  # a different altitude source has its own offset: don't compare across it
+            self._vertical_source = t.altitude.source
         if self._vertical and t.now <= self._vertical[-1][0]:
             return
         self._vertical.append((t.now, t.altitude.value_m, t.climb_mps))
@@ -575,6 +600,8 @@ class Supervisor:
         self._last_land_cmd = -1e9
         self._last_disarm_cmd = -1e9
         self._on_ground_since: Optional[float] = None
+        self._down_since: Optional[float] = None
+        self.pilot_action = ""
         self._to(State.LANDING, why)
         self.link.set_mode(MODE_LAND)
         self._last_land_cmd = self.clock()

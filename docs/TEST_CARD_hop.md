@@ -17,6 +17,7 @@ Pack: 5200 mAh 100C 6S. A 3 s hop costs ~90 mAh and ~8 s armed (fake; measure th
 - [ ] Pack resting at or above 4.0 V/cell (the supervisor refuses below). Pupper's battery above 17.5 V (hop refuses below).
 - [ ] Mode ALT_HOLD, kill RUN, authority OFF, throttle centred (pilot holds it centred whenever the supervisor has authority).
 - [ ] Tether set for the 1.5 m ceiling; area clear.
+- [ ] No wind you can feel unless GPS is healthy (SITL: 4 m/s without GPS drifted 11.8 m in one hop).
 
 ## Battery limits for this test
 - Supervisor (automatic): lands at 3640 mAh used from this pack, 3.5 V/cell under load for more than 1 s, any reading at 3.3 V/cell, or 180 s armed on this pack; refuses a hop that wouldn't fit (200 mAh, 30 s).
@@ -33,6 +34,8 @@ Pack: 5200 mAh 100C 6S. A 3 s hop costs ~90 mAh and ~8 s armed (fake; measure th
 - "LAND": operator calls `land`, or pilot flips to LAND.
 - "CLIMBING": it keeps climbing past the target, even in LAND. The supervisor lands on this itself (altitude vs vertical speed, D-baro-1), but LAND trusts the same bad estimate. Pilot: authority OFF, mode switch to STABILIZE, fly it down.
 - "KILL": kill switch, only for the cases written down before the flight.
+  One of those cases: down on the ground in LAND but the motors keep running (it may lean into the wind). ArduPilot hasn't
+  detected the landing and refuses the supervisor's disarm; `flight_status` shows `pilot_action` asking for the kill (D-land-1).
   A kill in the air drops the robot: about 4 m/s at the ground from 0.9 m in SITL (A24), onto the LiPo under Pupper.
 
 ## Go / no-go to repeat

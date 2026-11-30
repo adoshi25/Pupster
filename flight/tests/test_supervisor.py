@@ -659,3 +659,41 @@ def test_dead_baro_in_flight_lands():
     r.link.set(baro_healthy=False)
     r.tick()
     assert r.sup.state == State.LANDING and "barometer" in r.sup.land_reason
+
+
+def test_an_altitude_source_change_is_not_a_stuck_baro():
+    r = Rig()
+    r.to_hold()
+    r.tick(1.5)
+    r.link.set(altitude=AltitudeReading(0.9, "scaled_pressure", 0.05))  # fallback source, its own offset
+    r.tick(1.5)
+    assert r.sup.state == State.HOLD, r.sup.status()
+
+
+def test_down_but_not_detected_asks_the_pilot_for_the_kill_switch():
+    """D-land-1 (SITL, wind with GPS): LAND's land detector never fired, and ArduPilot refuses our disarm."""
+    r = Rig()
+    r.to_hold()
+    r.link.set(baro_healthy=False)
+    r.tick()
+    assert r.sup.state == State.LANDING
+    r.link.set(baro_healthy=True, altitude=AltitudeReading(0.05, "global_position_int.relative_alt", 0.05),
+               climb_mps=0.0, landed_state=LANDED_IN_AIR)  # down, but ArduPilot still says in the air
+    r.tick(3.0)
+    assert not r.sup.status()["pilot_action"]
+    r.tick(1.5)
+    action = r.sup.status()["pilot_action"]
+    assert action and "KILL" in action
+    assert sum(1 for e in r.sup.events if "KILL" in e[2]) == 1  # said once
+    assert ("disarm",) not in r.link.calls  # no backup disarm: ArduPilot hasn't seen a landing
+
+
+def test_no_kill_request_while_ardupilot_lands_normally():
+    r = Rig()
+    r.to_hold()
+    r.link.set(baro_healthy=False)
+    r.tick()
+    r.link.set(baro_healthy=True, altitude=AltitudeReading(0.05, "global_position_int.relative_alt", 0.05),
+               climb_mps=0.0, landed_state=LANDED_ON_GROUND)
+    r.tick(6.0)
+    assert not r.sup.status()["pilot_action"]

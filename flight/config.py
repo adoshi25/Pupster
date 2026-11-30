@@ -83,6 +83,11 @@ class FlightConfig:
     land_timeout_s: float = 40.0  # PROPOSAL: from LAND to disarmed; 0.5 m at 0.35 m/s is ~2 s, so 40 s means something is wrong
     land_mode_retry_s: float = 0.5  # PROPOSAL: resend "set mode LAND" this often until ArduPilot reports LAND
     backup_disarm_after_s: float = 2.0  # PROPOSAL: give LAND's own disarm 2 s on the ground before the backup disarm
+    # D-land-1 (SITL, 4 m/s wind with GPS): LAND leaned into the wind on the ground, its land detector never fired
+    # and ArduPilot refuses a GCS disarm until it does. Tell the pilot to kill when it is plainly down.
+    stuck_ground_alt_m: float = 0.15  # PROPOSAL: in LAND, at or below 0.15 m ...
+    stuck_ground_climb_mps: float = 0.15  # PROPOSAL: ... and |climb| under 0.15 m/s ...
+    stuck_ground_s: float = 4.0  # PROPOSAL: ... for 4 s while ArduPilot still says flying: ask the pilot for the kill switch
     disarm_retry_s: float = 1.0  # PROPOSAL: resend the backup disarm this often after touchdown
     cooldown_s: float = 120.0  # PROPOSAL: motors and battery cool for 2 min between hops (§5)
     loop_hz: float = 20.0  # PROPOSAL: supervisor loop rate (§4 says 20-50 Hz)

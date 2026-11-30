@@ -292,6 +292,13 @@ class SitlRun:
         v, p = self.vehicle, self.pilot
         if v.armed and not v.landed:
             v.flying_seen = True
+        # briefed (D-land-1): when the supervisor says it is down but ArduPilot won't disarm, kill switch
+        sup = self.supervisor
+        if sup is not None and "KILL" in (getattr(sup, "pilot_action", "") or "") and v.armed and not p.kill:
+            p.kill = True
+            v.events.append((self.clock(), "pilot: kill switch (supervisor asked: down, ArduPilot won't disarm)"))
+        if p.kill and not v.armed and sup is not None and sup.pilot_action:
+            p.kill = False
         # after touchdown, throttle stick to minimum so ArduPilot can disarm
         if p.lower_throttle_on_touchdown and v.flying_seen and v.landed and v.armed:
             p.throttle = 1000
