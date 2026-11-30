@@ -296,6 +296,39 @@ def test_altitude_plausible():
     assert "disagree" in E.check_altitude_plausible(t, CFG) and "1 m" in E.check_altitude_plausible(t, CFG)
 
 
+def test_baro_unhealthy_in_flight_lands():
+    """D-baro-1: SITL marks a dead baro unhealthy in 0.1 s; the EKF kept its flags for 5 s."""
+    assert E.check_baro_flight(good()) is None
+    assert E.check_baro_flight(good(baro_healthy=None)) is None  # missing SYS_STATUS is the freshness check's job
+    r = E.check_baro_flight(good(baro_healthy=False))
+    assert "barometer" in r and "unhealthy" in r
+    reasons = E.inflight_reasons(good(armed=True, baro_healthy=False), CFG, target_m=0.5, takeoff_gps=None,
+                                 pupper=PUPPER_OK, loop_period_s=0.02)
+    assert any("barometer" in x for x in reasons)
+
+
+def _samples(climb, dalt_per_s, seconds=1.2, dt=0.1, t0=NOW):
+    n = int(round(seconds / dt))
+    return [(t0 + i * dt, 0.2 + dalt_per_s * i * dt, climb) for i in range(n + 1)]
+
+
+def test_altitude_moves_with_the_climb_rate():
+    assert E.check_altitude_consistent(_samples(0.3, 0.3), CFG) is None  # a normal climb
+    assert E.check_altitude_consistent(_samples(0.0, 0.0), CFG) is None  # a hover
+    assert E.check_altitude_consistent(_samples(0.5, 0.3), CFG) is None  # 0.2 m apart over 1 s: inside 0.25
+    r = E.check_altitude_consistent(_samples(0.4, 0.0), CFG)  # the frozen-baro case: speed says climbing, alt stuck
+    assert r and "+0.40 m" in r and "+0.00 m" in r and "0.25 m" in r and "take over" in r
+    assert E.check_altitude_consistent(_samples(-0.4, 0.0), CFG)  # either direction
+
+
+def test_altitude_consistency_needs_a_full_window():
+    assert E.check_altitude_consistent([], CFG) is None
+    assert E.check_altitude_consistent(_samples(0.6, 0.0, seconds=0.5), CFG) is None  # too short to judge
+    assert E.altitude_vs_climb(_samples(0.6, 0.0, seconds=0.95), 1.0) is not None  # 90% of the window is enough
+    by_speed, by_alt = E.altitude_vs_climb(_samples(0.3, 0.3, seconds=3.0), 1.0)
+    assert by_speed == pytest.approx(0.3) and by_alt == pytest.approx(0.3)  # only the last second counts
+
+
 # ------------------------------------------------------------------ tilt and vertical speed
 @pytest.mark.parametrize("deg, ok", [(10, True), (29.9, True), (30.5, False)])
 def test_tilt(deg, ok):
@@ -374,3 +407,10 @@ def test_prearm_failing_blocks_preflight_unknown_does_not():
     assert E.check_prearm(replace(t, prearm_ok=False))
     assert E.check_prearm(replace(t, prearm_ok=True)) is None
     assert E.check_prearm(t) is None  # not reported (older firmware, the fake): no opinion
+
+
+def test_motor_saturation():
+    assert E.check_motors([], CFG) is None  # no SERVO_OUTPUT_RAW stream: nothing to judge
+    assert E.check_motors([0.0, 0.4, 0.0, 0.0], CFG) is None
+    r = E.check_motors([0.0, 0.0, 0.6, 0.0], CFG)
+    assert r and "motor 3" in r and "1940 us" in r and "0.5 s" in r

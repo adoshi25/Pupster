@@ -50,7 +50,7 @@ class FlightConfig:
     throttle_channel: int = 3  # PROPOSAL: ArduPilot default RCMAP_THROTTLE
     yaw_channel: int = 4  # PROPOSAL: ArduPilot default RCMAP_YAW (only used if allow_yaw_override)
     allow_yaw_override: bool = False  # PROPOSAL: off; yaw (turn_in_air) is a later, separate decision
-    mode_channel: int = 5  # PROPOSAL: FLTMODE_CH default 5 (read-only for the supervisor)
+    mode_channel: int = 5  # PROPOSAL: FLTMODE_CH 5 (read-only for the supervisor)
     kill_channel: int = 6  # PROPOSAL: RC6_OPTION = 31 Motor Emergency Stop (read-only)
     authority_channel: int = 7  # PROPOSAL: RC7_OPTION = 46 RC Override Enable (read-only)
     rc_min_channels: int = 7  # PROPOSAL: 4 sticks + mode + kill + authority
@@ -66,6 +66,11 @@ class FlightConfig:
     climb_step_pwm: int = 160  # PROPOSAL: centre + 160 = 60 PWM past the deadzone, about 0.3 m/s at PILOT_SPEED_UP 250 cm/s
     expected_rc_override_time_s: float = 1.0  # PROPOSAL: RC_OVERRIDE_TIME set to 1 s (default 3 s)
     expected_fs_gcs_timeout_s: float = 2.0  # PROPOSAL: FS_GCS_TIMEOUT set to 2 s (default 5 s)
+    # Radio-loss detection while overriding (D-radio-1, A25). ArduPilot counts every override message as fresh
+    # radio input (RC_Channels::read_input), so 20 Hz overrides hide a dead receiver from RC_FS_TIMEOUT. Leaving
+    # gaps longer than RC_FS_TIMEOUT between override messages lets ArduPilot's own radio failsafe fire.
+    expected_rc_fs_timeout_s: float = 0.2  # PROPOSAL: RC_FS_TIMEOUT set to 0.2 s (default 1 s, minimum 0.1 s)
+    override_min_gap_s: float = 0.35  # PROPOSAL: at least 0.35 s between override messages (RC_FS_TIMEOUT + 0.15 s for jitter)
 
     # ------------------------------------------------------------- the hop (§5)
     allowed_heights_m: Tuple[float, ...] = (0.5,)  # PROPOSAL: start with 0.5 m only (§7)
@@ -74,10 +79,23 @@ class FlightConfig:
     wait_authority_s: float = 20.0  # PROPOSAL: authority off->on within 20 s of the request (§5)
     arm_settle_s: float = 0.5  # PROPOSAL: send minimum throttle this long before the arm command
     arm_timeout_s: float = 3.0  # PROPOSAL: armed within 3 s, else disarm and FAULT (§5)
+    hold_lead_s: float = 0.35  # PROPOSAL: switch to hold when altitude + climb rate x 0.35 s reaches the target: the
+    # centre-throttle override can reach the FC up to override_min_gap_s late (D-radio-1), so lead by that much
+    hold_lead_max_m: float = 0.15  # PROPOSAL: never lead by more than 0.15 m (~0.37 m/s x 0.35 s); a liftoff spike of
+    # 1 m/s once gave a 0.35 m lead and a hold at 0.27 m (SITL)
     climb_timeout_s: float = 10.0  # PROPOSAL: reach the target within 10 s, else LAND (§5)
     land_timeout_s: float = 40.0  # PROPOSAL: from LAND to disarmed; 0.5 m at 0.35 m/s is ~2 s, so 40 s means something is wrong
     land_mode_retry_s: float = 0.5  # PROPOSAL: resend "set mode LAND" this often until ArduPilot reports LAND
     backup_disarm_after_s: float = 2.0  # PROPOSAL: give LAND's own disarm 2 s on the ground before the backup disarm
+    # D-land-1 (SITL, 4 m/s wind with GPS): LAND leaned into the wind on the ground, its land detector never fired
+    # and ArduPilot refuses a GCS disarm until it does. Tell the pilot to kill when it is plainly down.
+    # D-motor-1 (SITL): one motor at 60% thrust pinned its output at MOT_SPIN_MAX (1949 us) and ArduPilot said nothing.
+    motor_count: int = 4  # fixed: a quad (SERVO_OUTPUT_RAW servo1..4)
+    motor_saturation_pwm: int = 1940  # PROPOSAL: at or above this a motor has no thrust left (spin max 0.95 = 1950 us)
+    motor_saturation_s: float = 0.5  # PROPOSAL: ... for 0.5 s in CLIMB or HOLD -> LAND (weak motor, damaged prop, too heavy)
+    stuck_ground_alt_m: float = 0.15  # PROPOSAL: in LAND, at or below 0.15 m ...
+    stuck_ground_climb_mps: float = 0.15  # PROPOSAL: ... and |climb| under 0.15 m/s ...
+    stuck_ground_s: float = 4.0  # PROPOSAL: ... for 4 s while ArduPilot still says flying: ask the pilot for the kill switch
     disarm_retry_s: float = 1.0  # PROPOSAL: resend the backup disarm this often after touchdown
     cooldown_s: float = 120.0  # PROPOSAL: motors and battery cool for 2 min between hops (§5)
     loop_hz: float = 20.0  # PROPOSAL: supervisor loop rate (§4 says 20-50 Hz)
@@ -107,6 +125,10 @@ class FlightConfig:
     max_descent_rate_mps: float = 2.0  # PROPOSAL: falling faster than this outside LAND is implausible -> LAND
     min_plausible_alt_m: float = -0.5  # PROPOSAL: a relative altitude below -0.5 m in flight is implausible
     alt_source_disagree_m: float = 1.0  # PROPOSAL: two altitude sources more than 1 m apart -> implausible
+    # D-baro-1 (SITL): a frozen barometer kept the altitude estimate at 0 while the drone climbed past 7 m, and
+    # ArduPilot still called it healthy. The vertical speed kept telling the truth, so compare the two.
+    alt_consistency_window_s: float = 1.0  # PROPOSAL: over the last 1 s in CLIMB or HOLD ...
+    alt_consistency_max_m: float = 0.25  # PROPOSAL: ... the climb rate's integral and the altitude change may differ by 0.25 m
     # Battery (DECISIONS D-bat-6..9): 5200 mAh 100C 6S. ~45 A hover is ~9C, so sag is small (~0.2 V/cell);
     # landing is driven by mAh used, with sustained-sag and floor voltage checks behind it.
     battery_capacity_mah: float = 5200.0  # fixed: 5200 mAh, confirmed by the student
@@ -170,6 +192,22 @@ class FlightConfig:
             problems.append("link_alive_max_age_s must be in (0, 0.5] s")
         if not (1.0 < self.flight_heartbeat_max_age_s <= 3.0):
             problems.append("flight_heartbeat_max_age_s must be over 1 s (ArduPilot's default 1 Hz) and at most 3 s")
+        if self.override_min_gap_s < self.expected_rc_fs_timeout_s + 0.1:
+            problems.append(f"override_min_gap_s {self.override_min_gap_s:g} s must be at least RC_FS_TIMEOUT "
+                            f"({self.expected_rc_fs_timeout_s:g} s) + 0.1 s, or overrides hide a lost radio")
+        if 2 * (self.override_min_gap_s + 1.0 / self.loop_hz) > self.expected_rc_override_time_s:
+            problems.append(f"two override gaps ({self.override_min_gap_s:g} s + one loop each) must fit in "
+                            f"RC_OVERRIDE_TIME ({self.expected_rc_override_time_s:g} s), so one lost message "
+                            "doesn't hand throttle back to the stick")
+        if not (0.0 <= self.hold_lead_max_m <= 0.25):
+            problems.append("hold_lead_max_m must be 0 to 0.25 m, or a hop can hold well below its target")
+        if not (0.0 <= self.hold_lead_s <= self.override_min_gap_s + 0.1):
+            problems.append(f"hold_lead_s must be between 0 and the override gap + 0.1 s: a longer lead holds below the target")
+        if not (0.0 < self.alt_consistency_max_m <= 0.5 and 0.5 <= self.alt_consistency_window_s <= 2.0):
+            problems.append("the altitude-vs-climb check needs a limit in (0, 0.5] m over a 0.5 to 2 s window, or a stuck "
+                            "barometer climbs too far before it trips (D-baro-1)")
+        if not (1800 <= self.motor_saturation_pwm <= 2000 and 0.1 <= self.motor_saturation_s <= 2.0):
+            problems.append("motor saturation needs 1800-2000 us and 0.1-2 s (D-motor-1)")
         if self.max_tilt_deg > 45:
             problems.append("max_tilt_deg over 45 is not a safety limit")
         if problems:

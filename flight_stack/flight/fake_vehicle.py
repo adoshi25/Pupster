@@ -24,7 +24,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 from pymavlink.dialects.v20 import ardupilotmega as mavlink
 
 from .clock import Clock
-from .config import MODE_ALT_HOLD, MODE_LAND, MODE_STABILIZE, mode_name
+from .config import DEFAULT, MODE_ALT_HOLD, MODE_LAND, MODE_STABILIZE, FlightConfig, mode_name
 from .telemetry import (EKF_ATTITUDE, EKF_POS_HORIZ_ABS, EKF_POS_HORIZ_REL, EKF_POS_VERT_ABS, EKF_VELOCITY_HORIZ,
                         EKF_VELOCITY_VERT, LANDED_IN_AIR, LANDED_LANDING, LANDED_ON_GROUND)
 from .transport import Transport
@@ -39,7 +39,7 @@ DEFAULT_PARAMS: Dict[str, float] = {
     "SYSID_THISMAV": 1, "SYSID_MYGCS": 255,
     "RC_OVERRIDE_TIME": 1.0,  # proposal; ArduPilot default 3.0
     "FS_GCS_ENABLE": 5, "FS_GCS_TIMEOUT": 2.0, "FS_OPTIONS": 0,  # proposal; ArduPilot default timeout 5 s
-    "FS_THR_ENABLE": 3, "RC_FS_TIMEOUT": 1.0,
+    "FS_THR_ENABLE": 3, "FS_THR_VALUE": 975, "RC_FS_TIMEOUT": 0.2,  # proposal; ArduPilot default 1 s
     "THR_DZ": 100, "PILOT_SPEED_UP": 250, "PILOT_SPEED_DN": 0,  # cm/s; DN 0 = use UP
     "LAND_SPEED": 35,  # cm/s (LAND_SPD_MS on 4.7)
     "LAND_REPOSITION": 1, "DISARM_DELAY": 10,
@@ -50,7 +50,6 @@ DEFAULT_PARAMS: Dict[str, float] = {
     "BATT_ARM_VOLT": 24.0, "BATT_ARM_MAH": 1700,
     "FENCE_ENABLE": 1, "FENCE_TYPE": 1, "FENCE_ALT_MAX": 2.0, "FENCE_ACTION": 2, "FENCE_MARGIN": 1.0,
     "AVOID_ENABLE": 3,
-    "RC5_OPTION": 0, "RC6_OPTION": 31, "RC7_OPTION": 46, "FLTMODE_CH": 5,
     "FLTMODE1": 0, "FLTMODE3": 2, "FLTMODE4": 2, "FLTMODE6": 9, "FS_EKF_ACTION": 1,
     "ANGLE_MAX": 2000, "ARMING_CHECK": 1, "COMPASS_ENABLE": 0, "LOG_BITMASK": 176126,
     "FRAME_CLASS": 1, "FRAME_TYPE": 18, "MOT_PWM_TYPE": 5, "LOG_BACKEND_TYPE": 2,  # as on the real board (lab 1)
@@ -61,9 +60,28 @@ DEFAULT_PARAMS: Dict[str, float] = {
 DEFAULT_RATES = {
     "HEARTBEAT": 1.0, "ATTITUDE": 10.0, "GLOBAL_POSITION_INT": 10.0, "VFR_HUD": 10.0, "SCALED_PRESSURE": 5.0,
     "SYS_STATUS": 2.0, "BATTERY_STATUS": 2.0, "RC_CHANNELS": 5.0, "EKF_STATUS_REPORT": 2.0, "GPS_RAW_INT": 2.0,
-    "EXTENDED_SYS_STATE": 0.0,
+    "EXTENDED_SYS_STATE": 0.0, "SERVO_OUTPUT_RAW": 2.0,
 }
 _MSG_IDS = {name: getattr(mavlink, f"MAVLINK_MSG_ID_{name}") for name in DEFAULT_RATES}
+
+
+def layout_of(cfg: FlightConfig) -> Tuple[int, int, int]:
+    """(mode, kill, authority) channels, 1-based."""
+    return cfg.mode_channel, cfg.kill_channel, cfg.authority_channel
+
+
+def layout_params(cfg: FlightConfig = DEFAULT) -> Dict[str, float]:
+    """ArduPilot's side of config.py's switch layout (flight.params.channels keeps the real files in step)."""
+    mode, kill, authority = layout_of(cfg)
+    out: Dict[str, float] = {f"RC{n}_OPTION": 0 for n in range(5, 17)}
+    out.update({f"RC{kill}_OPTION": 31, f"RC{authority}_OPTION": 46, "FLTMODE_CH": mode})
+    return out
+
+
+DEFAULT_PARAMS.update(layout_params(DEFAULT))
+DEFAULT_PARAMS.update({f"RC{n}_TRIM": 1500.0 for n in range(1, 9)})
+DEFAULT_PARAMS.update({f"RC{n}_DZ": (30.0 if n == 3 else 20.0) for n in range(1, 9)})
+DEFAULT_PARAMS.update({"RCMAP_ROLL": 1, "RCMAP_PITCH": 2, "RCMAP_THROTTLE": 3, "RCMAP_YAW": 4})
 
 
 @dataclass
@@ -85,6 +103,7 @@ class ScriptedPilot:
     correct_drift: bool = True  # keep the drone over its spot with roll/pitch (the pilot's job without GPS)
     lower_throttle_on_touchdown: bool = True  # after touchdown, stick to minimum so ArduPilot disarms
     events: List[Tuple[float, str, Callable[["ScriptedPilot"], None]]] = field(default_factory=list)
+    layout: Optional[Tuple[int, int, int]] = None  # (mode, kill, authority) channels; None = config.py's DEFAULT
 
     def at(self, t: float, what: str, change: Callable[["ScriptedPilot"], None]) -> None:
         """Schedule a change at simulated time t (absolute clock time)."""
@@ -92,8 +111,12 @@ class ScriptedPilot:
         self.events.sort(key=lambda e: e[0])
 
     def channels(self) -> List[int]:
-        return [self.roll, self.pitch, self.throttle, self.yaw, MODE_SWITCH_PWM.get(self.mode, 1500),
-                2000 if self.kill else 1000, 2000 if self.authority else 1000, 1500]
+        mode, kill, authority = self.layout or layout_of(DEFAULT)
+        ch = [self.roll, self.pitch, self.throttle, self.yaw] + [1500] * (max(8, mode, kill, authority) - 4)
+        ch[mode - 1] = MODE_SWITCH_PWM.get(self.mode, 1500)
+        ch[kill - 1] = 2000 if self.kill else 1000
+        ch[authority - 1] = 2000 if self.authority else 1000
+        return ch
 
 
 class _W:
@@ -110,7 +133,7 @@ class FakeVehicle:
     def __init__(self, transport: Transport, clock: Clock, *, gps: bool = False, wind_mps: Tuple[float, float] = (0, 0),
                  seed: int = 1, params: Optional[Dict[str, float]] = None, pilot: Optional[ScriptedPilot] = None,
                  battery_soc: float = 0.95, firmware: Tuple[int, int, int] = (4, 7, 3),
-                 land_disarm_needs_min_throttle: bool = True, rc_failsafe_ignores_overrides: bool = False,
+                 land_disarm_needs_min_throttle: bool = False,
                  r_internal: float = 0.025, mah_used: float = 0.0, honor_heartbeat_interval: bool = True) -> None:
         self.t, self.clock = transport, clock
         self.mav = mavlink.MAVLink(_W(transport), srcSystem=1, srcComponent=1)
@@ -123,13 +146,13 @@ class FakeVehicle:
         self.firmware = firmware
         self.honor_heartbeat_interval = honor_heartbeat_interval  # False: HEARTBEAT stays at 1 Hz whatever is asked (A28)
         self.land_disarm_needs_min_throttle = land_disarm_needs_min_throttle
-        self.rc_failsafe_ignores_overrides = rc_failsafe_ignores_overrides
         # vehicle state
         self.armed = False
         self.mode = self.pilot.mode
         self._last_pilot_mode = self.pilot.mode
         self.z = 0.0  # true height above takeoff, m
         self.vz = 0.0
+        self.true_vz = 0.0
         self.x = self.y = 0.0  # true position, m (north, east)
         self.roll = self.pitch = 0.0
         self.landed = True
@@ -143,7 +166,11 @@ class FakeVehicle:
         self.baro_noise = 0.03  # m (1 sigma)
         self.ekf_alt = 0.0
         self.baro_alt = 0.0
-        self.baro_ok = True
+        self.baro_ok = True  # False = the sensor died (SIM_BARO_DISABLE): unhealthy at once, estimate stuck
+        self.motor_mul = [1.0, 1.0, 1.0, 1.0]  # thrust per motor (SIM_ENGINE_MUL); a weak one runs harder (D-motor-1)
+        self.baro_frozen = False  # True = readings stuck but still reported healthy (SIM_BARO_FREEZE)
+        self.baro_dead_for = 0.0
+        self.stuck_target: Optional[float] = None  # AltHold's height target while the estimate is stuck
         self.p0_hpa = 1013.25
         # battery
         self.capacity = float(self.params["BATT_CAPACITY"])
@@ -160,8 +187,10 @@ class FakeVehicle:
         self.overrides: Dict[int, Tuple[int, float]] = {}  # channel -> (pwm, time set)
         self.last_gcs_heartbeat: Optional[float] = None
         self.gcs_failsafe = False
-        self.radio_lost_since: Optional[float] = None
+        self.last_receiver_at: Optional[float] = None  # last receiver frame
+        self.last_override_msg_at: Optional[float] = None  # last override message ArduPilot accepted
         self.radio_failsafe = False
+        self.radio_failsafe_at: Optional[float] = None
         self.battery_failsafe = False
         self.fence_breached = False
         self.held_rc = self.pilot.channels()
@@ -227,6 +256,10 @@ class FakeVehicle:
         pwm, t = self.overrides[ch]
         timeout = self.params["RC_OVERRIDE_TIME"]
         return pwm != 0 and (timeout < 0 or self.now() - t <= timeout)
+
+    def _radio_in(self, ch: int) -> int:
+        """RC_Channel radio_in: the override if one is active, else the receiver's (held) value."""
+        return self.overrides[ch][0] if self.override_active(ch) else self.pilot_channels()[ch - 1]
 
     def effective(self, ch: int) -> int:
         if self.override_active(ch):
@@ -300,6 +333,9 @@ class FakeVehicle:
         if not self.pilot.authority:
             return  # RC Override Enable is low: ArduPilot ignores overrides (A5)
         now = self.now()
+        # RC_Channel::set_override -> new_override_received: every accepted message, a release (0) too,
+        # counts as fresh RC input for the radio failsafe (RC_Channels::read_input; A25, D-radio-1).
+        self.last_override_msg_at = now
         for i in range(1, 17):
             v = getattr(m, f"chan{i}_raw")
             if i <= 8:
@@ -370,6 +406,11 @@ class FakeVehicle:
             why = "Arm: Throttle too high"
         elif self.mode == MODE_STABILIZE and not self.throttle_low():
             why = "Arm: Throttle too high"
+        elif any(abs(self.pilot_channels()[ch - 1] - self.params[f"RC{ch}_TRIM"]) > self.params[f"RC{ch}_DZ"]
+                 for ch in (1, 2, 4)):
+            ch = next(c for c in (1, 2, 4) if abs(self.pilot_channels()[c - 1] - self.params[f"RC{c}_TRIM"])
+                      > self.params[f"RC{c}_DZ"])
+            why = f"Arm: {dict([(1, 'Roll'), (2, 'Pitch'), (4, 'Yaw')])[ch]} (RC{ch}) is not neutral"
         elif not self.baro_ok:
             why = "PreArm: Baro not healthy"
         elif self.params.get("BATT_ARM_VOLT", 0) > 0 and self.volts < self.params["BATT_ARM_VOLT"]:
@@ -451,23 +492,27 @@ class FakeVehicle:
                 self.log("GCS Failsafe - Continuing Pilot Control")
             elif self.params["FS_GCS_ENABLE"] == 5:
                 self.set_mode(MODE_LAND, "GCS failsafe")
-        # Radio failsafe: https://ardupilot.org/copter/docs/radio-failsafe.html (A21, A25)
-        if not self.pilot.radio_ok:
-            if self.radio_lost_since is None:
-                self.radio_lost_since = now
-            overrides_mask = self.rc_failsafe_ignores_overrides and any(self.override_active(c) for c in self.overrides)
-            if (not self.radio_failsafe and not overrides_mask
-                    and now - self.radio_lost_since > self.params["RC_FS_TIMEOUT"]):
-                self.radio_failsafe = True
-                self.log("Radio Failsafe")
-                if self.armed and self.landed:
-                    self.disarm("radio failsafe while landed")
-                elif self.armed and self.params["FS_THR_ENABLE"] == 3:
-                    self.set_mode(MODE_LAND, "radio failsafe")
-        else:
-            if self.radio_failsafe:
+        # Radio failsafe: https://ardupilot.org/copter/docs/radio-failsafe.html (A21, A25), as
+        # Copter::read_radio and set_throttle_and_failsafe (radio.cpp, 4.7.3). "New input" is a receiver
+        # frame OR any accepted override message, so steady overrides hide a dead receiver (found in SITL).
+        # No new input for RC_FS_TIMEOUT -> failsafe; the next new input with throttle >= FS_THR_VALUE clears it.
+        if self.pilot.radio_ok:
+            self.last_receiver_at = now
+        inputs = [x for x in (self.last_receiver_at, self.last_override_msg_at) if x is not None]
+        last_input = max(inputs) if inputs else None
+        if self.radio_failsafe:
+            if (last_input is not None and last_input > self.radio_failsafe_at
+                    and self._radio_in(3) >= self.params["FS_THR_VALUE"]):
+                self.radio_failsafe, self.radio_failsafe_at = False, None
                 self.log("Radio Failsafe Cleared")
-            self.radio_lost_since, self.radio_failsafe = None, False
+        elif (self.params["FS_THR_ENABLE"] and last_input is not None
+                and now - last_input > self.params["RC_FS_TIMEOUT"]):
+            self.radio_failsafe, self.radio_failsafe_at = True, now
+            self.log("Radio Failsafe")
+            if self.armed and self.landed:
+                self.disarm("radio failsafe while landed")
+            elif self.armed and self.params["FS_THR_ENABLE"] == 3:
+                self.set_mode(MODE_LAND, "radio failsafe")
         # Battery failsafe: https://ardupilot.org/copter/docs/failsafe-battery.html (A21, A30), as in
         # AP_BattMonitor_Backend::update_failsafes: voltage needs LOW_TIMER, capacity is immediate.
         level = self._battery_failsafe_level(dt)
@@ -496,6 +541,12 @@ class FakeVehicle:
         elif self.mode == MODE_ALT_HOLD:
             # AltHold holds the *estimated* height; the true height absorbs baro drift
             target = self.climb_command() - (self.baro_drift_rate if not self.landed else 0.0)
+            if self.baro_stuck() and not self.landed:
+                # D-baro-1 (SITL): the estimate doesn't rise, so AltHold's height error grows and it climbs harder
+                if self.stuck_target is None:
+                    self.stuck_target = self.ekf_alt
+                self.stuck_target += self.climb_command() * dt
+                target = min(self.params["PILOT_SPEED_UP"] / 100.0, target + 0.5 * (self.stuck_target - self.ekf_alt))
         elif self.mode == MODE_LAND:
             # https://ardupilot.org/copter/docs/land-mode.html (A12)
             target = -self.params["LAND_SPEED"] / 100.0
@@ -505,11 +556,13 @@ class FakeVehicle:
             if self.landed and target <= 0:
                 target = 0.0
             self.vz += (target - self.vz) * min(1.0, dt / 0.3)
-        self.z += (self.vz + (self.updraft_mps if motors and not self.landed else 0.0)) * dt
+        # the true vertical speed, updraft included (the EKF and VFR_HUD.climb see the real motion)
+        self.true_vz = self.vz + (self.updraft_mps if motors and not self.landed else 0.0)
+        self.z += self.true_vz * dt
         if self.z <= 0.0:
             if self.vz < -0.05 and not self.landed:
                 self.impact_speeds.append(-self.vz)
-            self.z, self.vz = 0.0, 0.0
+            self.z, self.vz, self.true_vz = 0.0, 0.0, 0.0
             if not self.landed:
                 self.landed, self.landed_for = True, 0.0
                 self.log("touchdown", statustext=False)
@@ -534,7 +587,8 @@ class FakeVehicle:
         if not self.armed:
             return
         if self.mode == MODE_LAND and self.landed and self.landed_for >= 1.0:
-            # A12: the docs say disarm on touchdown "if the pilot's throttle is at minimum"
+            # A12: the docs say disarm on touchdown "if the pilot's throttle is at minimum"; SITL (probes.py a12)
+            # disarmed 0.4 s after touchdown with the stick centred, as mode_land.cpp reads. Default follows SITL.
             if not self.land_disarm_needs_min_throttle or self.throttle_low():
                 self.disarm("landed")
                 return
@@ -561,7 +615,24 @@ class FakeVehicle:
             return "low"
         return ""
 
+    def motor_outputs(self) -> List[int]:
+        """PWM per motor: idle disarmed or killed; hover 0.45 (SITL model) a bit more climbing; a weak motor is
+        driven harder to make the same thrust, up to MOT_SPIN_MAX 0.95 (1950 us)."""
+        if not self.armed or self.pilot.kill:
+            return [1000] * 4
+        base = 0.0 if self.landed else 0.45 + (0.05 if self.true_vz > 0.1 else 0.0)
+        return [int(1000 + 1000 * min(0.95, base / max(mul, 1e-3))) for mul in self.motor_mul]
+
+    def baro_stuck(self) -> bool:
+        return self.baro_frozen or not self.baro_ok
+
     def _sensors(self, dt: float) -> None:
+        self.baro_dead_for = 0.0 if self.baro_ok else self.baro_dead_for + dt
+        if self.baro_stuck():
+            # SITL (D-baro-1): SCALED_PRESSURE and the EKF height both stay where they were. The vertical speed
+            # (VFR_HUD.climb) still follows the real motion.
+            return
+        self.stuck_target = None
         self.baro_drift += self.baro_drift_rate * dt
         measured = self.z + self.baro_drift + self.rng.gauss(0.0, self.baro_noise)
         self.baro_alt = measured
@@ -604,9 +675,9 @@ class FakeVehicle:
             m.attitude_send(boot_ms, self.roll, self.pitch, 0.0, 0.0, 0.0, 0.0)
         if self._due("GLOBAL_POSITION_INT"):
             lat, lon = self._latlon() if self.gps_enabled else (0, 0)
-            m.global_position_int_send(boot_ms, lat, lon, 0, int(self.ekf_alt * 1000), 0, 0, int(-self.vz * 100), 0)
+            m.global_position_int_send(boot_ms, lat, lon, 0, int(self.ekf_alt * 1000), 0, 0, int(-self.true_vz * 100), 0)
         if self._due("VFR_HUD"):
-            m.vfr_hud_send(0.0, 0.0, 0, int((self.effective(3) - 1000) / 10), 30.0 + self.ekf_alt, self.vz)
+            m.vfr_hud_send(0.0, 0.0, 0, int((self.effective(3) - 1000) / 10), 30.0 + self.ekf_alt, self.true_vz)
         if self._due("SCALED_PRESSURE"):
             press = self.p0_hpa * (1 - self.baro_alt / 44330.0) ** 5.255
             m.scaled_pressure_send(boot_ms, press, 0.0, 2000)
@@ -615,17 +686,24 @@ class FakeVehicle:
             rc = mavlink.MAV_SYS_STATUS_SENSOR_RC_RECEIVER
             gps = mavlink.MAV_SYS_STATUS_SENSOR_GPS if self.gps_enabled else 0
             present = baro | rc | gps
-            health = (baro if self.baro_ok else 0) | (rc if self.pilot.radio_ok else 0) | gps
+            health = (baro if self.baro_ok else 0) | (0 if self.radio_failsafe else rc) | gps  # GCS.cpp: !in_rc_failsafe()
             m.sys_status_send(present, present, health, 300, int(self.volts * 1000), int(self.amps * 100),
                               int(max(0.0, self.soc) * 100), 0, 0, 0, 0, 0, 0)
         if self._due("BATTERY_STATUS"):
             m.battery_status_send(0, 0, 0, 2500, [65535] * 10, int(self.amps * 100), int(self.mah_used), -1,
                                   int(max(0.0, self.soc) * 100))
-        if self._due("RC_CHANNELS") and self.pilot.radio_ok:
-            ch = self.pilot_channels()  # A26: reports the pilot's sticks, not the overridden value
-            m.rc_channels_send(boot_ms, 8, *ch, *([0] * 10), 200)
+        if self._due("RC_CHANNELS"):
+            # Sent with or without a receiver (GCS_Common send_rc_channels); a lost radio shows held values.
+            # A26 (SITL): get_radio_in reports the overridden value on an overridden channel.
+            n = len(self.pilot_channels())
+            ch = [self._radio_in(i) for i in range(1, n + 1)] + [0] * (18 - n)
+            m.rc_channels_send(boot_ms, n, *ch, 200)
+        if self._due("SERVO_OUTPUT_RAW"):
+            m.servo_output_raw_send(int(now * 1e6) & 0xFFFFFFFF, 0, *self.motor_outputs(), *([0] * 4))
         if self._due("EKF_STATUS_REPORT"):
-            flags = EKF_ATTITUDE | EKF_VELOCITY_VERT | (EKF_POS_VERT_ABS if self.baro_ok else 0)
+            # SITL: with the baro dead, EKF3 kept its vertical flags for 5.0 s (SYS_STATUS said unhealthy at once)
+            vert_ok = self.baro_ok or self.baro_dead_for < 5.0
+            flags = EKF_ATTITUDE | ((EKF_VELOCITY_VERT | EKF_POS_VERT_ABS) if vert_ok else 0)
             if self.gps_enabled:
                 flags |= EKF_VELOCITY_HORIZ | EKF_POS_HORIZ_REL | EKF_POS_HORIZ_ABS
             m.ekf_status_report_send(flags, 0.1, 0.1, 0.1, 0.0, 0.0)

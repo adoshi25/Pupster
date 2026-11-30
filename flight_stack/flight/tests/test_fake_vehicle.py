@@ -89,8 +89,9 @@ def test_hop_by_hand_climbs_holds_and_lands():
     arm(sim)
     gcs(sim, 2.0, throttle=1660)
     assert 0.4 < sim.vehicle.z < 1.0
+    gcs(sim, 0.5, throttle=1500)  # the centred stick reaches the FC within one override gap (D-radio-1)
     z = sim.vehicle.z
-    gcs(sim, 3.0, throttle=1500)
+    gcs(sim, 2.5, throttle=1500)
     assert abs(sim.vehicle.z - z) < 0.15  # holds (baro drift is slow)
     sim.link.set_mode(MODE_LAND)
     gcs(sim, 6.0, throttle=1000)
@@ -98,12 +99,24 @@ def test_hop_by_hand_climbs_holds_and_lands():
     assert any("Disarming: landed" in e for _, e in sim.vehicle.events)
 
 
-def test_land_disarms_only_with_throttle_at_minimum():
+def test_land_disarms_with_the_stick_centred():
+    """A12, settled in SITL (probes.py a12): LAND disarms after touchdown without the stick at minimum."""
     sim = Sim(pilot=ScriptedPilot(authority=True, lower_throttle_on_touchdown=False))
     arm(sim)
     gcs(sim, 2.0, throttle=1660)
     sim.link.set_mode(MODE_LAND)
     gcs(sim, 6.0, throttle=1500)  # centred, not minimum
+    assert sim.vehicle.landed and not sim.vehicle.armed
+
+
+def test_land_disarm_with_the_stricter_docs_reading():
+    """The option keeps the docs' reading ("if the pilot's throttle is at minimum") for tests that want it."""
+    sim = Sim(pilot=ScriptedPilot(authority=True, lower_throttle_on_touchdown=False))
+    sim.vehicle.land_disarm_needs_min_throttle = True
+    arm(sim)
+    gcs(sim, 2.0, throttle=1660)
+    sim.link.set_mode(MODE_LAND)
+    gcs(sim, 6.0, throttle=1500)
     assert sim.vehicle.landed and sim.vehicle.armed
     gcs(sim, 1.5, throttle=1000)
     assert not sim.vehicle.armed
@@ -123,7 +136,7 @@ def test_override_times_out_back_to_pilot_stick():
     sim = Sim(pilot=ScriptedPilot(authority=True))
     arm(sim)
     gcs(sim, 1.0, throttle=1660)
-    t_last = sim.clock()
+    t_last = sim.vehicle.overrides[3][1]  # the last override message the FC got (they are spaced, D-radio-1)
     for _ in range(100):  # 2 s with no override messages (but heartbeats continue)
         sim.step()
         if not sim.vehicle.override_active(3):
@@ -137,7 +150,7 @@ def test_overrides_ignored_with_authority_off():
     gcs(sim, 0.5, throttle=1660)
     assert not sim.vehicle.override_active(3) and sim.vehicle.effective(3) == 1500
     sim.pilot.authority = True
-    gcs(sim, 0.2, throttle=1660)
+    gcs(sim, DEFAULT.override_min_gap_s + 0.05, throttle=1660)  # the next spaced override is accepted
     assert sim.vehicle.effective(3) == 1660
     sim.pilot.authority = False
     sim.step()
@@ -179,10 +192,31 @@ def test_radio_failsafe_lands():
     sim = Sim(pilot=ScriptedPilot(authority=True))
     arm(sim)
     gcs(sim, 2.0, throttle=1660)
+    t0 = sim.clock()
     sim.pilot.radio_ok = False
-    gcs(sim, 1.5, throttle=1500)
-    assert sim.vehicle.radio_failsafe and sim.vehicle.mode == MODE_LAND
-    assert sim.link.telemetry().rc_receiver_healthy is False
+    gcs(sim, 1.5, throttle=1500)  # the link spaces overrides past RC_FS_TIMEOUT (D-radio-1)
+    fs = [t for t, e in sim.vehicle.events if e == "Radio Failsafe" and t >= t0]
+    assert fs and fs[0] - t0 <= DEFAULT.override_min_gap_s + DEFAULT.expected_rc_fs_timeout_s + 0.1
+    assert sim.vehicle.mode == MODE_LAND
+    t = sim.link.telemetry()
+    assert t.radio_failsafe_text_age is not None and t.radio_failsafe_text_age < 1.0
+    # ArduPilot keeps streaming RC_CHANNELS with the receiver's held values (it doesn't go stale)
+    assert t.rc_age is not None and t.rc_age < 0.2
+
+
+def test_steady_overrides_hide_a_lost_radio():
+    """The ArduPilot behaviour SITL found (A25): every override message counts as fresh RC input,
+    so overrides closer together than RC_FS_TIMEOUT keep the radio failsafe from ever firing."""
+    sim = Sim(pilot=ScriptedPilot(authority=True))
+    arm(sim)
+    gcs(sim, 2.0, throttle=1660)
+    sim.pilot.radio_ok = False
+    chans = [0] * 2 + [1500] + [0] * 5 + [0] * 10
+    for _ in range(int(round(2.0 / sim.dt))):  # 20 Hz overrides, straight past the link's spacing
+        sim.link.mav.rc_channels_override_send(1, 1, *chans)
+        sim.step()
+    assert not any(e == "Radio Failsafe" for _, e in sim.vehicle.events)
+    assert sim.vehicle.mode == MODE_ALT_HOLD and sim.link.telemetry().rc_receiver_healthy is True
 
 
 def test_battery_sag_and_voltage_failsafe_raw():

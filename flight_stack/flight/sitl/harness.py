@@ -27,7 +27,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 from pymavlink.dialects.v20 import ardupilotmega as mavlink
 
 from ..config import DEFAULT, MODE_LAND, FlightConfig
-from ..fake_vehicle import MODE_SWITCH_PWM, ScriptedPilot
+from ..fake_vehicle import MODE_SWITCH_PWM, ScriptedPilot, layout_of
 from ..link import MavLink
 from ..params.check import compare, parse_param_file
 from ..params.propose import proposals
@@ -229,6 +229,8 @@ class SitlRun:
         self.obs_t = UdpTransport(base + 1)
         self.sitl = SitlProcess([parm], sup_port=base, obs_port=base + 1, instance=instance)
         self.pilot = pilot or ScriptedPilot(authority=False)
+        if self.pilot.layout is None:
+            self.pilot.layout = layout_of(cfg)
         self.with_supervisor = with_supervisor
         self.supervisor_alive = True
         self.pupper_reports = True
@@ -290,6 +292,16 @@ class SitlRun:
         v, p = self.vehicle, self.pilot
         if v.armed and not v.landed:
             v.flying_seen = True
+        # briefed (D-land-1): when the supervisor says it is down but ArduPilot won't disarm, kill switch
+        sup = self.supervisor
+        if sup is not None and "KILL" in (getattr(sup, "pilot_action", "") or "") and v.armed and not p.kill:
+            p.kill = True
+            v.events.append((self.clock(), "pilot: kill switch (supervisor asked: down, ArduPilot won't disarm)"))
+        if p.kill and not v.armed and sup is not None and sup.pilot_action:
+            p.kill = False
+        # briefed: sticks back to centre once disarmed (ArduPilot won't arm otherwise: 'Pitch (RC2) is not neutral')
+        if not v.armed and v.flying_seen:
+            p.roll = p.pitch = p.yaw = 1500
         # after touchdown, throttle stick to minimum so ArduPilot can disarm
         if p.lower_throttle_on_touchdown and v.flying_seen and v.landed and v.armed:
             p.throttle = 1000

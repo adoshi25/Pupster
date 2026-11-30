@@ -55,6 +55,7 @@ STREAMS = {
     mavlink.MAVLINK_MSG_ID_EKF_STATUS_REPORT: 10,
     mavlink.MAVLINK_MSG_ID_GPS_RAW_INT: 5,
     mavlink.MAVLINK_MSG_ID_EXTENDED_SYS_STATE: 5,
+    mavlink.MAVLINK_MSG_ID_SERVO_OUTPUT_RAW: 10,  # motor outputs: saturation check (D-motor-1)
 }
 
 
@@ -105,6 +106,7 @@ class MavLink:
         self._next_heartbeat = 0.0
         self.heartbeat_enabled = True
         self.last_throttle: Optional[int] = None
+        self._last_override_at: Optional[float] = None  # any RC_CHANNELS_OVERRIDE, release included
 
     # ------------------------------------------------------------------ loop
     def update(self) -> None:
@@ -228,18 +230,32 @@ class MavLink:
                       gps_hdop=None if gps.eph == 65535 else gps.eph / 100.0,
                       gps_lat_deg=gps.lat / 1e7 if gps.fix_type >= 2 else None,
                       gps_lon_deg=gps.lon / 1e7 if gps.fix_type >= 2 else None, gps_age=self.age("GPS_RAW_INT"))
+        servo = self.last("SERVO_OUTPUT_RAW")
+        if servo is not None:
+            kw.update(motor_pwm=tuple(getattr(servo, f"servo{i}_raw") for i in range(1, self.cfg.motor_count + 1)),
+                      motor_age=self.age("SERVO_OUTPUT_RAW"))
         ext = self.last("EXTENDED_SYS_STATE")
         if ext is not None:
             kw.update(landed_state=ext.landed_state, landed_age=self.age("EXTENDED_SYS_STATE"))
         kw["status_texts"] = tuple(t for _, t in self.status_texts)
+        # events.cpp announce_failsafe: "Radio Failsafe" or "Radio Failsafe - <action>"; regained: "...Cleared"
+        fs = [at for at, txt in self.status_texts if txt.startswith("Radio Failsafe") and "Cleared" not in txt]
+        if fs:
+            kw["radio_failsafe_text_age"] = now - fs[-1]
         return Telemetry(**kw)
 
     # ------------------------------------------------------------------ overrides
-    def send_override(self, values: Dict[int, int]) -> None:
+    def send_override(self, values: Dict[int, int]) -> bool:
         """Override some RC channels (1-based channel -> PWM). Every other channel is released.
 
         Refuses (raises OverrideRefused, sending nothing) any channel outside
         cfg.override_channels_allowed, or a PWM outside throttle_min..throttle_max.
+
+        Spacing (D-radio-1): if the last override message went out less than
+        cfg.override_min_gap_s ago, nothing is sent and False is returned. ArduPilot
+        treats each override message as fresh radio input, so the gaps are what let
+        its radio failsafe (RC_FS_TIMEOUT) see a dead receiver. Callers send every
+        loop, so the newest value goes out at the next free slot. Returns True if sent.
         """
         allowed = self.cfg.override_channels_allowed
         bad = sorted(ch for ch in values if ch not in allowed)
@@ -249,22 +265,28 @@ class MavLink:
             if not (self.cfg.throttle_min_pwm <= pwm <= self.cfg.throttle_max_pwm):
                 raise OverrideRefused(f"refusing PWM {pwm} on channel {ch}: outside "
                                       f"{self.cfg.throttle_min_pwm}-{self.cfg.throttle_max_pwm}")
+        now = self.clock()
+        if self._last_override_at is not None and now - self._last_override_at < self.cfg.override_min_gap_s:
+            return False
         chans = [RELEASE_1_8] * 8 + [IGNORE_9_18] * 10
         for ch, pwm in values.items():
             chans[ch - 1] = int(pwm)
         self.mav.rc_channels_override_send(self.cfg.target_system, self.cfg.target_component, *chans)
+        self._last_override_at = now
         if self.cfg.throttle_channel in values:
             self.last_throttle = int(values[self.cfg.throttle_channel])
         self._note(f"override {values}")
+        return True
 
-    def send_throttle(self, pwm: int) -> None:
-        """Override the throttle channel only."""
-        self.send_override({self.cfg.throttle_channel: pwm})
+    def send_throttle(self, pwm: int) -> bool:
+        """Override the throttle channel only (spaced, see send_override)."""
+        return self.send_override({self.cfg.throttle_channel: pwm})
 
     def release_overrides(self) -> None:
-        """Hand every channel back to the pilot's transmitter (0 on ch1-8)."""
+        """Hand every channel back to the pilot's transmitter (0 on ch1-8). Never delayed by the spacing."""
         chans = [RELEASE_1_8] * 8 + [IGNORE_9_18] * 10
         self.mav.rc_channels_override_send(self.cfg.target_system, self.cfg.target_component, *chans)
+        self._last_override_at = self.clock()
         self.last_throttle = None
         self._note("release all overrides")
 

@@ -96,9 +96,13 @@ class Telemetry:
     gps_lon_deg: Optional[float] = None
     gps_age: Optional[float] = None
 
+    motor_pwm: Tuple[int, ...] = ()  # SERVO_OUTPUT_RAW servo1..N (D-motor-1); () if not streamed
+    motor_age: Optional[float] = None
+
     landed_state: Optional[int] = None
     landed_age: Optional[float] = None
     status_texts: Tuple[str, ...] = field(default_factory=tuple)
+    radio_failsafe_text_age: Optional[float] = None  # age of ArduPilot's newest "Radio Failsafe..." text (not "...Cleared")
 
     def rc(self, channel: int) -> Optional[int]:
         """PWM of a 1-based RC channel, or None if not reported."""

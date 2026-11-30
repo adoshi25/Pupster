@@ -229,6 +229,34 @@ def check_telemetry_fresh(t: Telemetry, max_age: float, heartbeat_max_age: Optio
     return None
 
 
+STICK_NAMES = (("roll", "RCMAP_ROLL", 1), ("pitch", "RCMAP_PITCH", 2), ("yaw", "RCMAP_YAW", 4))
+
+
+def stick_param_names() -> List[str]:
+    """Read-only parameters for check_sticks_centred: the stick map, and each stick channel's trim and deadzone."""
+    out = [m for _, m, _ in STICK_NAMES]
+    for ch in range(1, 9):
+        out += [f"RC{ch}_TRIM", f"RC{ch}_DZ"]
+    return out
+
+
+def check_sticks_centred(t: Telemetry, params: dict) -> Reason:
+    """ArduPilot refuses to arm unless roll, pitch and yaw are inside their deadzone around trim
+    (AP_Arming rc_arm_checks: "Pitch (RC2) is not neutral"). Seen in SITL on a second hop: the arm failed
+    and the supervisor went to FAULT. Channels whose trim or deadzone hasn't been read are skipped."""
+    off = []
+    for name, rcmap, default in STICK_NAMES:
+        ch = int(params.get(rcmap, default))
+        trim, dz, pwm = params.get(f"RC{ch}_TRIM"), params.get(f"RC{ch}_DZ"), t.rc(ch)
+        if trim is None or dz is None or pwm is None:
+            continue
+        if abs(pwm - trim) > dz:
+            off.append(f"{name} (RC{ch}) at {pwm} us, centre {trim:g} +/- {dz:g}")
+    if off:
+        return ("the pilot's sticks must be centred or ArduPilot refuses to arm: " + "; ".join(off))
+    return None
+
+
 def check_prearm(t: Telemetry) -> Reason:
     """ArduPilot's own pre-arm checks (SYS_STATUS PREARM_CHECK). Seen in SITL: arming early after boot
     fails with "Accels inconsistent"; asking for authority then would end in FAULT, so wait here."""
@@ -239,7 +267,8 @@ def check_prearm(t: Telemetry) -> Reason:
 
 def preflight_reasons(t: Telemetry, cfg: FlightConfig, *, param_differences: Optional[Sequence[str]],
                       ground_altitudes: Sequence[float], pupper: Optional[PupperReport],
-                      worst_loop_period_s: Optional[float], pack: Optional[PackState] = None) -> List[str]:
+                      worst_loop_period_s: Optional[float], pack: Optional[PackState] = None,
+                      params: Optional[dict] = None) -> List[str]:
     """Every preflight check that fails, in a fixed order. Empty list = clear to ask for authority.
 
     The authority switch is checked separately (it must be turned on freshly,
@@ -259,6 +288,7 @@ def preflight_reasons(t: Telemetry, cfg: FlightConfig, *, param_differences: Opt
         check_rc_link(t, cfg),
         check_kill_switch(t, cfg),
         check_prearm(t),
+        check_sticks_centred(t, params or {}),
         check_mode_althold(t, cfg),
         check_disarmed(t, cfg),
         check_pupper(pupper, t.now, cfg),
@@ -288,6 +318,51 @@ def check_altitude_plausible(t: Telemetry, cfg: FlightConfig) -> Reason:
         if abs(other.value_m - a) > cfg.alt_source_disagree_m:
             return (f"altitude sources disagree: {t.altitude.source} {a:.2f} m vs {other.source} "
                     f"{other.value_m:.2f} m (limit {cfg.alt_source_disagree_m:g} m apart)")
+    return None
+
+
+def check_baro_flight(t: Telemetry) -> Reason:
+    """D-baro-1 (SITL): ArduPilot marks a dead barometer unhealthy within 0.1 s, but its EKF kept the vertical
+    flags for 5 s while the drone climbed. Land on ArduPilot's own health bit at once."""
+    if t.baro_healthy is False:
+        return "barometer reports unhealthy in flight (ArduPilot SYS_STATUS): altitude can't be trusted"
+    return None
+
+
+def altitude_vs_climb(samples: Sequence[tuple], window_s: float) -> Optional[tuple]:
+    """(integral of the climb rate, change in altitude) over the last window_s of (t, altitude_m, climb_mps)
+    samples, or None if the samples don't cover the window yet."""
+    if len(samples) < 2:
+        return None
+    t_end = samples[-1][0]
+    window = [s for s in samples if s[0] >= t_end - window_s - 1e-9]
+    if len(window) < 2 or window[0][0] > t_end - 0.9 * window_s:
+        return None
+    integral = sum((b[0] - a[0]) * (a[2] + b[2]) / 2.0 for a, b in zip(window, window[1:]))
+    return integral, window[-1][1] - window[0][1]
+
+
+def check_altitude_consistent(samples: Sequence[tuple], cfg: FlightConfig) -> Reason:
+    """The altitude estimate must move the way the vertical speed says (a stuck barometer or EKF height doesn't)."""
+    got = altitude_vs_climb(samples, cfg.alt_consistency_window_s)
+    if got is None:
+        return None
+    by_speed, by_alt = got
+    if abs(by_speed - by_alt) > cfg.alt_consistency_max_m:
+        return (f"altitude estimate disagrees with the vertical speed: the climb rate says {by_speed:+.2f} m over "
+                f"{cfg.alt_consistency_window_s:g} s, the altitude moved {by_alt:+.2f} m (limit "
+                f"{cfg.alt_consistency_max_m:g} m apart; stuck barometer?). Pilot: if it keeps climbing, take over")
+    return None
+
+
+def check_motors(saturated_for_s: Sequence[float], cfg: FlightConfig) -> Reason:
+    """D-motor-1: a motor pinned at its maximum has no thrust margin left (weak motor, broken prop, overweight).
+    saturated_for_s[i] = seconds motor i+1 has been at or above motor_saturation_pwm without a break."""
+    worst = max(range(len(saturated_for_s)), key=lambda i: saturated_for_s[i], default=None)
+    if worst is not None and saturated_for_s[worst] >= cfg.motor_saturation_s:
+        return (f"motor {worst + 1} at full output for {saturated_for_s[worst]:.1f} s (at or above "
+                f"{cfg.motor_saturation_pwm} us, limit {cfg.motor_saturation_s:g} s): no thrust margin "
+                "(weak motor or damaged prop?)")
     return None
 
 
@@ -382,7 +457,8 @@ def check_rc_flight(t: Telemetry, cfg: FlightConfig) -> Reason:
 
 def inflight_reasons(t: Telemetry, cfg: FlightConfig, *, target_m: float, takeoff_gps: Optional[tuple],
                      pupper: Optional[PupperReport], loop_period_s: Optional[float],
-                     pack: Optional[PackState] = None) -> List[str]:
+                     pack: Optional[PackState] = None, vertical: Sequence[tuple] = (),
+                     motors_saturated_s: Sequence[float] = ()) -> List[str]:
     """Every in-flight reason to LAND, in priority order. Empty list = keep going."""
     stale = check_link_alive(t, cfg) or check_telemetry_fresh(t, cfg.flight_telemetry_max_age_s,
                                                              cfg.flight_heartbeat_max_age_s)
@@ -390,9 +466,12 @@ def inflight_reasons(t: Telemetry, cfg: FlightConfig, *, target_m: float, takeof
         return [stale]  # nothing else can be trusted
     checks: Iterable[Reason] = (
         check_ekf(t, cfg, cfg.flight_telemetry_max_age_s),
+        check_baro_flight(t),
         check_altitude_plausible(t, cfg),
+        check_altitude_consistent(vertical, cfg),
         check_altitude_limits(t.altitude.value_m, target_m, cfg) if t.altitude else None,
         check_tilt(t, cfg),
+        check_motors(motors_saturated_s, cfg),
         check_vertical_speed(t.climb_mps, cfg),
         check_battery_flight(t, cfg, pack),
         check_gps_drift(t, takeoff_gps, cfg),
@@ -415,9 +494,22 @@ def passive_reason(t: Telemetry, cfg: FlightConfig, allowed_modes: Sequence[int]
             return (f"the safety pilot moved the mode switch (channel {cfg.mode_channel}: position "
                     f"{mode_switch_at_start} -> {now_pos})")
     if t.mode is not None and t.mode not in allowed_modes:
+        if ardupilot_radio_failsafe(t, cfg):
+            return ("ArduPilot's radio failsafe: the safety pilot's radio is lost, ArduPilot switched to "
+                    f"{mode_name(t.mode)} and is landing; supervisor released the throttle")
         allowed = ", ".join(mode_name(m) for m in allowed_modes)
         return f"flight mode changed to {mode_name(t.mode)} by someone else (supervisor expected {allowed})"
     return None
+
+
+def ardupilot_radio_failsafe(t: Telemetry, cfg: FlightConfig) -> bool:
+    """ArduPilot announced a radio failsafe within the last 2 s, or reports the receiver unhealthy (D-radio-1).
+
+    With spaced overrides the failsafe can clear again on the next override (radio.cpp), so the
+    text is the dependable sign; SYS_STATUS health may already read healthy."""
+    if t.rc_receiver_healthy is False:
+        return True
+    return t.radio_failsafe_text_age is not None and t.radio_failsafe_text_age <= 2.0
 
 
 def check_hop_request(height_m: float, hold_s: float, cfg: FlightConfig) -> Reason:

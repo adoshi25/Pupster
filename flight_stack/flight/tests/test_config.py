@@ -19,6 +19,11 @@ def test_yaw_only_when_flag_set():
     ({"climb_step_pwm": 80}, "thr_dz_pwm"),
     ({"allowed_heights_m": (0.5, 1.2)}, "ceiling"),
     ({"throttle_channel": 7}, "throttle channel"),
+    ({"override_min_gap_s": 0.25}, "hide a lost radio"),  # D-radio-1: gaps must outlast RC_FS_TIMEOUT
+    ({"override_min_gap_s": 0.5}, "RC_OVERRIDE_TIME"),  # one lost override must not hand throttle back
+    ({"hold_lead_s": 1.0}, "hold_lead_s"),
+    ({"alt_consistency_max_m": 1.0}, "stuck"),  # D-baro-1: too loose a limit lets a frozen baro climb away
+    ({"motor_saturation_s": 5.0}, "D-motor-1"),
 ])
 def test_unsafe_configs_refused(changes, words):
     with pytest.raises(ValueError, match=words):

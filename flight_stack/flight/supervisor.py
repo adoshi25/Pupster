@@ -88,7 +88,9 @@ class Supervisor:
                  param_names: Sequence[str] = ()) -> None:
         cfg.validate()
         self.link, self.cfg, self.clock = link, cfg, clock
-        self.param_check, self.param_names = param_check, tuple(param_names)
+        self.param_check = param_check
+        # the safety list, plus read-only stick trims and deadzones for the centred-sticks check
+        self.param_names = tuple(param_names) + tuple(n for n in E.stick_param_names() if param_names and n not in param_names)
         self._param_retries, self._param_last_ask = 0, float("-inf")
         self.lock = threading.RLock()
         self.state = State.DISCONNECTED
@@ -105,6 +107,10 @@ class Supervisor:
         self.last_period: Optional[float] = None
         # ground altitude history, for the "barometer steady" check
         self._ground_alts: Deque[Tuple[float, float]] = collections.deque()
+        # (t, altitude, climb rate) while airborne, for the altitude-vs-climb check (D-baro-1)
+        self._vertical: Deque[Tuple[float, float, float]] = collections.deque()
+        self._vertical_source: Optional[str] = None
+        self._motor_sat_since: Dict[int, float] = {}  # motor index -> when it reached full output (D-motor-1)
         # the current hop
         self.height_m = 0.0
         self.hold_s = 0.0
@@ -115,6 +121,8 @@ class Supervisor:
         self.takeoff_gps: Optional[Tuple[float, float]] = None
         self.hold_started: Optional[float] = None
         self.land_reason = ""
+        self.pilot_action = ""  # something only the safety pilot can do now, for flight_status (D-land-1)
+        self._down_since: Optional[float] = None
         self.land_confirmed = False
         self._last_land_cmd = -1e9
         self._last_disarm_cmd = -1e9
@@ -241,6 +249,7 @@ class Supervisor:
                 "last_outcome": self.last_outcome,
                 "passive_reason": self.passive_reason if self.state == State.PASSIVE else None,
                 "fault_reason": self.fault_reason,
+                "pilot_action": (self.pilot_action or None) if self.state == State.LANDING else None,
                 "recent_events": [f"{e[0]:.2f} {e[1]}: {e[2]}" for e in list(self.events)[-8:]],
             }
 
@@ -364,6 +373,8 @@ class Supervisor:
         self.link.send_throttle(self.cfg.throttle_min_pwm)
         if t.armed:
             self.takeoff_gps = (t.gps_lat_deg, t.gps_lon_deg) if E.gps_healthy(t, self.cfg) else None
+            self._vertical.clear()
+            self._motor_sat_since.clear()
             self._to(State.CLIMB, "armed" + (" (GPS healthy: drift check on)" if self.takeoff_gps else
                                              " (no healthy GPS: drift check off, the pilot holds position)"))
             self.link.send_throttle(self.cfg.climb_pwm)
@@ -391,8 +402,10 @@ class Supervisor:
         if why:
             self._to_passive(why)
             return True
+        self._track_vertical(t)
         reasons = E.inflight_reasons(t, self.cfg, target_m=self.height_m, takeoff_gps=self.takeoff_gps,
-                                     pupper=self.pupper, loop_period_s=self.last_period, pack=self.pack())
+                                     pupper=self.pupper, loop_period_s=self.last_period, pack=self.pack(),
+                                     vertical=list(self._vertical), motors_saturated_s=self._track_motors(t))
         if reasons:
             self._to_landing(reasons[0])
             return True
@@ -401,10 +414,12 @@ class Supervisor:
     def _tick_climb(self, t: Telemetry, now: float) -> None:
         if self._flight_checks(t, (MODE_ALT_HOLD,)):
             return
-        if t.altitude is not None and t.altitude.value_m >= self.height_m:
+        lead = min(self.cfg.hold_lead_max_m, max(0.0, t.climb_mps or 0.0) * self.cfg.hold_lead_s)
+        if t.altitude is not None and t.altitude.value_m + lead >= self.height_m:
             self.hold_started = now
             self.link.send_throttle(self.cfg.throttle_mid_pwm)
-            self._to(State.HOLD, f"reached {t.altitude.value_m:.2f} m (target {self.height_m:g} m)")
+            self._to(State.HOLD, f"reached {t.altitude.value_m:.2f} m (target {self.height_m:g} m, "
+                                 f"{lead:.2f} m lead for the override delay)")
             return
         if now - self.state_since > self.cfg.climb_timeout_s:
             self._to_landing(f"climb timeout: target {self.height_m:g} m not reached within "
@@ -442,6 +457,7 @@ class Supervisor:
             self.link.set_mode(MODE_LAND)
             self._last_land_cmd = now
         on_ground = t.landed_state == LANDED_ON_GROUND and (t.landed_age or 0) <= 1.0
+        self._check_stuck_on_ground(t, now, on_ground)
         if not on_ground:
             self._on_ground_since = None
         elif self._on_ground_since is None:
@@ -452,12 +468,30 @@ class Supervisor:
             self._last_disarm_cmd = now
             self._event("on the ground: backup disarm sent")
 
+    def _check_stuck_on_ground(self, t: Telemetry, now: float, ardupilot_landed: bool) -> None:
+        """D-land-1: down by every measure we have, but ArduPilot's land detector hasn't fired (it then refuses
+        our disarm). Only the pilot can stop it: say so once, loudly."""
+        down = (not ardupilot_landed and t.armed and t.altitude is not None
+                and t.altitude.value_m <= self.cfg.stuck_ground_alt_m
+                and t.climb_mps is not None and abs(t.climb_mps) <= self.cfg.stuck_ground_climb_mps)
+        if not down:
+            self._down_since = None
+            return
+        if self._down_since is None:
+            self._down_since = now
+        if now - self._down_since >= self.cfg.stuck_ground_s and not self.pilot_action:
+            self.pilot_action = (f"on the ground {self.cfg.stuck_ground_s:g} s but ArduPilot hasn't detected the landing "
+                                 "(wind or a slope?) and refuses a disarm: pilot, KILL switch to stop the motors")
+            self._event(self.pilot_action)
+            log.warning(self.pilot_action)
+
     # ================================================================ helpers
     def _preflight(self, t: Telemetry) -> List[str]:
         worst = max((p for _, p in self._periods), default=None)
         return E.preflight_reasons(t, self.cfg, param_differences=self.param_differences,
                                    ground_altitudes=self._ground_window(t.now), pupper=self.pupper,
-                                   worst_loop_period_s=worst, pack=self.pack(t.now))
+                                   worst_loop_period_s=worst, pack=self.pack(t.now),
+                                   params=dict(getattr(self.link, "params", {})))
 
     def _track_pack(self, t: Telemetry, now: float) -> None:
         used = t.battery_used_mah
@@ -482,6 +516,38 @@ class Supervisor:
                 "land_mark_mah": round(self.cfg.battery_capacity_mah * self.cfg.battery_land_used_fraction),
                 "capacity_mah": self.cfg.battery_capacity_mah,
                 "armed_s": round(p.armed_s, 1), "max_armed_s": self.cfg.max_pack_armed_s}
+
+    def _track_vertical(self, t: Telemetry) -> None:
+        """Fresh (altitude, climb rate) pairs from CLIMB and HOLD only. A stale or missing reading empties the
+        history (the freshness checks land on those), so a gap is never integrated across."""
+        fresh = (t.altitude is not None and t.altitude.age_s <= self.cfg.flight_telemetry_max_age_s
+                 and t.climb_mps is not None and (t.climb_age or 0.0) <= self.cfg.flight_telemetry_max_age_s)
+        if not fresh:
+            self._vertical.clear()
+            return
+        if self._vertical_source != t.altitude.source:
+            self._vertical.clear()  # a different altitude source has its own offset: don't compare across it
+            self._vertical_source = t.altitude.source
+        if self._vertical and t.now <= self._vertical[-1][0]:
+            return
+        self._vertical.append((t.now, t.altitude.value_m, t.climb_mps))
+        while self._vertical and self._vertical[0][0] < t.now - 2.0 * self.cfg.alt_consistency_window_s:
+            self._vertical.popleft()
+
+    def _track_motors(self, t: Telemetry) -> List[float]:
+        """Seconds each motor has been at full output, counted only over fresh SERVO_OUTPUT_RAW (no stream: [])."""
+        if not t.motor_pwm or t.motor_age is None or t.motor_age > self.cfg.flight_telemetry_max_age_s:
+            self._motor_sat_since.clear()
+            return []
+        out = []
+        for i, pwm in enumerate(t.motor_pwm):
+            if pwm >= self.cfg.motor_saturation_pwm:
+                since = self._motor_sat_since.setdefault(i, t.now)
+                out.append(t.now - since)
+            else:
+                self._motor_sat_since.pop(i, None)
+                out.append(0.0)
+        return out
 
     def _track_ground(self, t: Telemetry, now: float) -> None:
         if t.altitude is not None and t.altitude.age_s <= 1.0 and not t.armed:
@@ -556,6 +622,8 @@ class Supervisor:
         self._last_land_cmd = -1e9
         self._last_disarm_cmd = -1e9
         self._on_ground_since: Optional[float] = None
+        self._down_since: Optional[float] = None
+        self.pilot_action = ""
         self._to(State.LANDING, why)
         self.link.set_mode(MODE_LAND)
         self._last_land_cmd = self.clock()

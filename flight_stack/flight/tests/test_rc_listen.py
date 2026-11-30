@@ -142,3 +142,56 @@ def test_cli_refuses_without_bench_flag(capsys):
     assert rc_listen.main(["--port", "/dev/null"]) == 2
     assert "refused" in capsys.readouterr().out
     assert rc_listen.main(["--port", "/dev/null", "--props-off-battery-in", "--seconds", "500"]) == 2
+
+
+def test_statustexts_are_printed_and_a_radio_failsafe_is_noted():
+    clock = Clock()
+
+    class Talky(FakeRC):
+        def write(self, data):
+            n = super().write(data)
+            if len(self.written) == 3:  # mid-run, as when the battery goes in or the transmitter goes off
+                self.mav.statustext_send(4, b"RCInput: decoding SBUS(1)")
+                self.mav.statustext_send(4, b"Radio Failsafe")
+            return n
+
+    fc = Talky(clock, lambda t: [1500] * 8)
+    lines = []
+    res = rc_listen.listen(fc, 2.0, clock=clock, out=lines.append)
+    assert any("ArduPilot: Radio Failsafe" in l for l in lines)
+    text = rc_listen.summary(res)
+    assert "protocol: SBUS(1)" in text and "radio failsafe" in text
+    for f in fc.written:
+        (m,) = mavlink.MAVLink(None).parse_buffer(f)
+        assert m.get_type() == "COMMAND_LONG" and m.command == mavlink.MAV_CMD_REQUEST_MESSAGE
+
+
+def test_switch_order_suggests_a_layout():
+    n = itertools.count()
+
+    def flips(t):  # mode on ch6 (3-pos), then kill on ch8, then authority on ch7
+        ch = list(BASE)
+        ch[5] = 1025 if t < 1 else (1500 if t < 2 else 2000)
+        ch[7] = 2000 if t >= 3 else 1000
+        ch[6] = 2000 if t >= 5 else 1000
+        ch[0] = 1519 + next(n) % 3  # a stick that jitters by a couple of microseconds
+        return ch
+    res, _, _ = run(flips, seconds=7.0)
+    text = rc_listen.summary(res)
+    assert "first moved: ch6 at" in text and text.index("ch6 at") < text.index("ch8 at") < text.index("ch7 at")
+    assert "--set mode=6 kill=8 authority=7" in text
+    assert "ch1 2" in text  # jitter of the first stick, held
+
+
+def test_a_frozen_receiver_shows_as_a_long_frozen_stretch():
+    n = itertools.count()
+
+    def held(t):  # jitters while the transmitter is on, then every value frozen from t=4 (hold on link loss)
+        ch = list(BASE)
+        if t < 4:
+            ch[0] = 1519 + next(n) % 2
+        return ch
+    res, _, _ = run(held, seconds=8.0)
+    secs, start, _ = res["longest_frozen"]
+    assert secs > 3.5 and 3.7 <= start <= 4.2  # starts at the last jittered sample (10 Hz polling)
+    assert "exactly frozen: " in rc_listen.summary(res)

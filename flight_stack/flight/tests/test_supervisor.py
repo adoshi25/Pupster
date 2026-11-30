@@ -486,6 +486,24 @@ def test_ardupilot_failsafe_land_counts_as_someone_else():
     assert r.sup.state == State.PASSIVE and "LAND" in r.sup.passive_reason
 
 
+def test_ardupilot_radio_failsafe_land_is_named_and_released():
+    """D-radio-1: ArduPilot's radio failsafe switched to LAND; the supervisor says why and lets go."""
+    r = Rig()
+    r.to_hold()
+    r.link.set(mode=MODE_LAND, radio_failsafe_text_age=0.1, rc_receiver_healthy=True)  # health may already read OK again
+    r.tick()
+    assert r.sup.state == State.PASSIVE and "radio failsafe" in r.sup.passive_reason
+    assert ("release",) in r.link.calls
+
+
+def test_old_radio_failsafe_text_is_not_blamed():
+    r = Rig()
+    r.to_hold()
+    r.link.set(mode=MODE_LAND, radio_failsafe_text_age=30.0)
+    r.tick()
+    assert r.sup.state == State.PASSIVE and "radio" not in r.sup.passive_reason
+
+
 def test_mode_switched_back_after_land_confirmed_goes_passive():
     r = Rig()
     r.to_hold()
@@ -601,6 +619,128 @@ def test_lost_param_replies_are_asked_for_again_then_give_up():
                      param_check=lambda live: [] if live else None)
     sim.supervisor = sup
     sim.run(60.0)
-    assert asked[0] == ["FS_GCS_ENABLE", "NOT_ON_THIS_FIRMWARE"]
+    assert asked[0][:2] == ["FS_GCS_ENABLE", "NOT_ON_THIS_FIRMWARE"] and "RC2_TRIM" in asked[0]  # + stick trims
     assert all(a == ["NOT_ON_THIS_FIRMWARE"] for a in asked[1:])  # only what's missing
     assert len(asked) == 1 + Supervisor.PARAM_RETRIES  # bounded
+
+
+# ------------------------------------------------------------------ D-baro-1: stuck barometer
+def test_frozen_altitude_with_a_climb_rate_lands():
+    r = Rig()
+    r.to_hold()
+    r.tick(1.5)  # the rig's step from 0 to 0.5 m leaves the window
+    assert r.sup.state == State.HOLD, r.sup.status()
+    r.link.set(climb_mps=0.4)  # the drone climbs (vertical speed) but the altitude estimate stays at 0.5 m
+    r.tick(1.2)
+    assert r.sup.state == State.LANDING
+    assert "disagrees with the vertical speed" in r.sup.land_reason
+
+
+def test_steady_climb_and_hold_pass_the_altitude_consistency_check():
+    r = Rig()
+    r.to_climb()
+    alt = 0.0
+    for _ in range(int(2.5 / DT)):  # 0.3 m/s, altitude following it
+        alt += 0.3 * DT
+        r.link.set(climb_mps=0.3)
+        r.alt(alt)
+        r.tick()
+        if r.sup.state != State.CLIMB:
+            break
+    assert r.sup.state == State.HOLD, r.sup.status()
+    r.link.set(climb_mps=0.0)
+    r.tick(2.0)
+    assert r.sup.state == State.HOLD
+
+
+def test_dead_baro_in_flight_lands():
+    r = Rig()
+    r.to_hold()
+    r.link.set(baro_healthy=False)
+    r.tick()
+    assert r.sup.state == State.LANDING and "barometer" in r.sup.land_reason
+
+
+def test_an_altitude_source_change_is_not_a_stuck_baro():
+    r = Rig()
+    r.to_hold()
+    r.tick(1.5)
+    r.link.set(altitude=AltitudeReading(0.9, "scaled_pressure", 0.05))  # fallback source, its own offset
+    r.tick(1.5)
+    assert r.sup.state == State.HOLD, r.sup.status()
+
+
+def test_down_but_not_detected_asks_the_pilot_for_the_kill_switch():
+    """D-land-1 (SITL, wind with GPS): LAND's land detector never fired, and ArduPilot refuses our disarm."""
+    r = Rig()
+    r.to_hold()
+    r.link.set(baro_healthy=False)
+    r.tick()
+    assert r.sup.state == State.LANDING
+    r.link.set(baro_healthy=True, altitude=AltitudeReading(0.05, "global_position_int.relative_alt", 0.05),
+               climb_mps=0.0, landed_state=LANDED_IN_AIR)  # down, but ArduPilot still says in the air
+    r.tick(3.0)
+    assert not r.sup.status()["pilot_action"]
+    r.tick(1.5)
+    action = r.sup.status()["pilot_action"]
+    assert action and "KILL" in action
+    assert sum(1 for e in r.sup.events if "KILL" in e[2]) == 1  # said once
+    assert ("disarm",) not in r.link.calls  # no backup disarm: ArduPilot hasn't seen a landing
+
+
+def test_no_kill_request_while_ardupilot_lands_normally():
+    r = Rig()
+    r.to_hold()
+    r.link.set(baro_healthy=False)
+    r.tick()
+    r.link.set(baro_healthy=True, altitude=AltitudeReading(0.05, "global_position_int.relative_alt", 0.05),
+               climb_mps=0.0, landed_state=LANDED_ON_GROUND)
+    r.tick(6.0)
+    assert not r.sup.status()["pilot_action"]
+
+
+def test_a_motor_pinned_at_full_output_lands_and_a_blip_does_not():
+    r = Rig()
+    r.to_hold()
+    r.link.set(motor_pwm=(1600, 1950, 1600, 1600), motor_age=0.05)
+    r.tick(0.3)
+    r.link.set(motor_pwm=(1600, 1700, 1600, 1600))  # a 0.3 s blip: fine
+    r.tick(0.3)
+    r.link.set(motor_pwm=(1600, 1950, 1600, 1600))
+    r.tick(0.3)
+    assert r.sup.state == State.HOLD
+    r.tick(0.4)
+    assert r.sup.state == State.LANDING and "motor 2 at full output" in r.sup.land_reason
+
+
+def test_a_stale_motor_stream_is_not_counted():
+    r = Rig()
+    r.to_hold()
+    r.link.set(motor_pwm=(1950, 1600, 1600, 1600), motor_age=2.0)
+    r.tick(1.0)
+    assert r.sup.state == State.HOLD
+
+
+def test_off_centre_sticks_refuse_the_hop_before_arming():
+    """SITL, second hop of a session: 'Arm: Pitch (RC2) is not neutral', and the supervisor went to FAULT."""
+    r = Rig()
+    r.link.params.update({"RC2_TRIM": 1513.0, "RC2_DZ": 20.0, "RC1_TRIM": 1519.0, "RC1_DZ": 20.0})
+    r.ready()
+    r.link.set(rc_channels=rc_with(2, 1560))
+    reply = r.sup.request_hop(0.5, 3.0)
+    assert not reply.ok and "pitch (RC2) at 1560 us, centre 1513 +/- 20" in reply.message
+    r.link.set(rc_channels=rc_with(2, 1525))  # inside the deadzone
+    assert r.sup.request_hop(0.5, 3.0).ok
+
+
+def test_hold_lead_is_capped_so_a_liftoff_spike_cannot_hold_low():
+    """D-hold-1: a 1 m/s spike once gave a 0.35 m lead and a hold at 0.27 m in SITL."""
+    r = Rig()
+    r.to_climb()
+    r.link.set(climb_mps=1.0)
+    r.alt(0.30)
+    r.tick()
+    assert r.sup.state == State.CLIMB  # 0.30 + 0.15 (cap) < 0.5
+    r.alt(0.36)
+    r.tick()
+    assert r.sup.state == State.HOLD and "0.15 m lead" in r.sup.events[-1][2]
