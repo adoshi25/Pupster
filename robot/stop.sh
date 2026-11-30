@@ -1,6 +1,9 @@
 #!/bin/bash
 # Stop Gemini Pupper: relax the motors, stop the app, server and robot stack,
 # and bring back the robot's normal screen app.
+# First: if the drone is armed or flying, land it (or refuse) before the legs relax.
+# `stop.sh --drone-is-disarmed` skips this when you can see the drone is down and disarmed.
+python3 "$(dirname "$0")/flight_guard.py" "$@" || { echo "not stopped: the drone may be armed (see above)"; exit 1; }
 curl -s -m 3 -X POST localhost:8000/stop/immediate >/dev/null
 curl -s -m 3 -X POST localhost:8000/walking/deactivate >/dev/null && sleep 2
 free_port() {  # stop whatever is serving port 8000 (an older robot server)
