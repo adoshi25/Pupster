@@ -7,6 +7,13 @@ switch at a time; every channel that moves is printed, and at the end each
 channel that moved gets a summary (positions seen, so 2- or 3-position switch,
 or a stick/knob).
 
+It also prints ArduPilot's STATUSTEXT messages (it only listens to them). For the
+receiver failsafe check (DECISIONS D-radio-2), switch the TRANSMITTER off during a
+run: "Radio Failsafe" means the receiver stops or flags its frames on link loss,
+which the supervisor's spaced overrides rely on. No such text within a few seconds
+means it holds or sends set positions, and that has to be changed before flying.
+Plug the battery in during a run to catch "RCInput: decoding <protocol>".
+
 How it stays read-only: it sends nothing but MAV_CMD_REQUEST_MESSAGE for
 RC_CHANNELS, through inventory.guarded_write (which decodes every frame and
 refuses anything that isn't a whitelisted read request before writing). No
@@ -79,11 +86,13 @@ def listen(port, seconds: float = 30.0, *, clock: Callable[[], float] = time.mon
     first = inventory.detect_mavlink(port, clock, listen_s)
     hb = next((m for m in first if m.get_type() == "HEARTBEAT"), None)
     if hb is None:
-        return {"channels": {}, "samples": 0, "sent": log, "error": "no MAVLink heartbeat: wrong port or baud?"}
+        return {"channels": {}, "samples": 0, "sent": log, "error": "no MAVLink heartbeat: wrong port or baud?",
+                "texts": []}
     sysid = hb.get_srcSystem()
     parser = mavlink.MAVLink(None)
     parser.robust_parsing = True
     chans: Dict[int, Channel] = {}
+    texts: List[str] = []
     samples = 0
     start = clock()
     next_req = start
@@ -97,7 +106,15 @@ def listen(port, seconds: float = 30.0, *, clock: Callable[[], float] = time.mon
             inventory._sleep(0.01)
             continue
         for m in parser.parse_buffer(data) or []:
-            if m.get_type() != "RC_CHANNELS" or m.get_srcSystem() != sysid:
+            if m.get_srcSystem() != sysid:
+                continue
+            if m.get_type() == "STATUSTEXT":
+                text = m.text.decode(errors="replace") if isinstance(m.text, bytes) else m.text
+                text = text.rstrip("\x00")
+                texts.append(text)
+                out(f"  t={clock() - start:5.1f}s  ArduPilot: {text}")
+                continue
+            if m.get_type() != "RC_CHANNELS":
                 continue
             samples += 1
             if samples == 1:
@@ -113,7 +130,7 @@ def listen(port, seconds: float = 30.0, *, clock: Callable[[], float] = time.mon
                 if abs(v - c.last_printed) >= MOVE_US:
                     out(f"  t={clock() - start:5.1f}s  ch{n}: {c.last_printed} -> {v}")
                     c.last_printed = v
-    return {"channels": chans, "samples": samples, "sent": log, "error": None}
+    return {"channels": chans, "samples": samples, "sent": log, "error": None, "texts": texts}
 
 
 def summary(res: Dict[str, object]) -> str:
@@ -130,7 +147,18 @@ def summary(res: Dict[str, object]) -> str:
     still = [f"ch{n}={chans[n].first}" for n in sorted(chans) if n not in moved]
     if still:
         lines.append("unchanged: " + ", ".join(still))
+    lines += receiver_notes(res.get("texts", []))
     return "\n".join(lines)
+
+
+def receiver_notes(texts: List[str]) -> List[str]:
+    """What ArduPilot's messages say about the receiver (protocol, failsafe behaviour; D-radio-2)."""
+    out = [f"protocol: {t.split('decoding', 1)[1].strip()}" for t in texts if "RCInput: decoding" in t][-1:]
+    fs = any(t.startswith("Radio Failsafe") and "Cleared" not in t for t in texts)
+    if fs:
+        out.append("ArduPilot declared a radio failsafe during this run: if the transmitter was switched off, "
+                   "the receiver stops or flags its frames on link loss (what D-radio-2 needs)")
+    return out
 
 
 def main(argv=None) -> int:

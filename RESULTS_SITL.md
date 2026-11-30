@@ -6,32 +6,32 @@ are SIM_ parameters. Same rows and layout as `RESULTS.md` (the fake vehicle).
 
 | Scenario | GPS | Result | What happened |
 |---|---|---|---|
-| Full hop: 0.5 m, hold 3 s, land, disarm | off | PASS | peak 0.79 m, held 3.0 s, landed and disarmed (hold of 3 s done) |
-| Full hop: 0.5 m, hold 3 s, land, disarm | on | PASS | peak 0.69 m, held 3.0 s, landed and disarmed (hold of 3 s done) |
-| Supervisor killed mid-hold | off | PASS | override released after 1.11 s; GCS failsafe LAND after 2.27 s (text seen: True) |
-| Supervisor killed mid-hold | on | PASS | override released after 0.8 s; GCS failsafe LAND after 1.98 s (text seen: True) |
-| Telemetry freeze | off | PASS | LANDING after 0.25 s: telemetry stale: battery is 0.30 s old (limit 0.3 s) |
-| Telemetry freeze | on | PASS | LANDING after 0.29 s: link dead: attitude (link liveness) is 0.31 s old (limit 0.3 s) |
-| Authority switched off mid-hold | off | PASS | PASSIVE (the safety pilot switched authority off (channel 7)); pilot's throttle back after 0.18 s; afterwards the supervisor sent only ['HEARTBEAT'] |
-| Authority switched off mid-hold | on | PASS | PASSIVE (the safety pilot switched authority off (channel 7)); pilot's throttle back after 0.14 s; afterwards the supervisor sent only ['HEARTBEAT'] |
+| Full hop: 0.5 m, hold 3 s, land, disarm | off | PASS | peak 0.77 m, held 3.0 s, landed and disarmed (hold of 3 s done) |
+| Full hop: 0.5 m, hold 3 s, land, disarm | on | PASS | peak 0.77 m, held 3.0 s, landed and disarmed (hold of 3 s done) |
+| Supervisor killed mid-hold | off | PASS | override released after 1.01 s; GCS failsafe LAND after 2.28 s (text seen: True) |
+| Supervisor killed mid-hold | on | PASS | override released after 0.77 s; GCS failsafe LAND after 1.98 s (text seen: True) |
+| Telemetry freeze | off | PASS | LANDING after 0.30 s: link dead: attitude (link liveness) is 0.32 s old (limit 0.3 s) |
+| Telemetry freeze | on | PASS | LANDING after 0.26 s: telemetry stale: battery is 0.30 s old (limit 0.3 s) |
+| Authority switched off mid-hold | off | PASS | PASSIVE (the safety pilot switched authority off (channel 7)); pilot's throttle back after 0.16 s; afterwards the supervisor sent only ['HEARTBEAT'] |
+| Authority switched off mid-hold | on | PASS | PASSIVE (the safety pilot switched authority off (channel 7)); pilot's throttle back after 0.12 s; afterwards the supervisor sent only ['HEARTBEAT'] |
 | Mode changed by the pilot | off | PASS | PASSIVE: the safety pilot moved the mode switch (channel 5: position 3 -> 1) |
 | Mode changed by the pilot | on | PASS | PASSIVE: the safety pilot moved the mode switch (channel 5: position 3 -> 1) |
 | Low battery | off | PASS | LANDING: battery 3.45 V/cell under load, below 3.5 V/cell for 1.0 s (limit 1 s) (ArduPilot battery failsafe text seen: False) |
 | Low battery | on | PASS | LANDING: battery 3.45 V/cell under load, below 3.5 V/cell for 1.0 s (limit 1 s) (ArduPilot battery failsafe text seen: False) |
 | Climb timeout | off | PASS | LANDING: climb timeout: target 0.5 m not reached within 10 s |
 | Climb timeout | on | PASS | LANDING: climb timeout: target 0.5 m not reached within 10 s |
-| Altitude above target + margin | off | PASS | LANDING: hold of 3 s done (peak 0.77 m; ArduPilot's AltHold and fence avoidance at 1.0 m resisted the updraft) |
-| Altitude above target + margin | on | PASS | LANDING: hold of 3 s done (peak 0.70 m; ArduPilot's AltHold and fence avoidance at 1.0 m resisted the updraft) |
-| Safety pilot's radio lost | off | PASS | PASSIVE: ArduPilot's radio failsafe: the safety pilot's radio is lost, ArduPilot switched to LAND and is landing; supervisor released the throttle; ArduPilot radio failsafe after 0.20 s |
-| Safety pilot's radio lost | on | PASS | PASSIVE: ArduPilot's radio failsafe: the safety pilot's radio is lost, ArduPilot switched to LAND and is landing; supervisor released the throttle; ArduPilot radio failsafe after 0.24 s |
+| Altitude above target + margin | off | PASS | LANDING: hold of 3 s done (peak 0.79 m; ArduPilot's AltHold and fence avoidance at 1.0 m resisted the updraft) |
+| Altitude above target + margin | on | PASS | LANDING: hold of 3 s done (peak 0.72 m; ArduPilot's AltHold and fence avoidance at 1.0 m resisted the updraft) |
+| Safety pilot's radio lost | off | PASS | PASSIVE: ArduPilot's radio failsafe: the safety pilot's radio is lost, ArduPilot switched to LAND and is landing; supervisor released the throttle; ArduPilot radio failsafe after 0.22 s |
+| Safety pilot's radio lost | on | PASS | PASSIVE: ArduPilot's radio failsafe: the safety pilot's radio is lost, ArduPilot switched to LAND and is landing; supervisor released the throttle; ArduPilot radio failsafe after 0.20 s |
 | Barometer / EKF goes bad | off | FAIL: LANDING on EKF or barometer health | LANDING: hold of 3 s done |
 | Barometer / EKF goes bad | on | FAIL: LANDING on EKF or barometer health | LANDING: hold of 3 s done |
 | Robot server / Gemini goes away mid-hop | off | PASS | landed and disarmed (hold of 3 s done) |
 | Robot server / Gemini goes away mid-hop | on | PASS | landed and disarmed (hold of 3 s done) |
-| Wind drift, the pilot corrects | off | PASS | max 0.23 m from takeoff; landed and disarmed (hold of 3 s done) |
-| Wind drift, the pilot corrects | on | PASS | max 0.21 m from takeoff; landed and disarmed (hold of 3 s done) |
-| Wind drift, the pilot doesn't correct | off | PASS | no drift check without GPS; drifted 0.9 m (the pilot and the tether are the only protection) |
-| Wind drift, the pilot doesn't correct | on | FAIL: LANDING on drift past the 3 m radius | LANDING: hold of 3 s done (true drift 0.4 m) |
+| Wind drift, the pilot corrects | off | PASS | max 0.22 m from takeoff; landed and disarmed (hold of 3 s done) |
+| Wind drift, the pilot corrects | on | PASS | max 0.26 m from takeoff; landed and disarmed (hold of 3 s done) |
+| Wind drift, the pilot doesn't correct | off | PASS | no drift check without GPS; drifted 0.7 m (the pilot and the tether are the only protection) |
+| Wind drift, the pilot doesn't correct | on | FAIL: LANDING on drift past the 3 m radius | LANDING: hold of 3 s done (true drift 0.3 m) |
 
 23 of 26 scenario runs passed.
 
@@ -40,32 +40,32 @@ arming, ended disarmed on the ground, never above the 1.5 m test ceiling (SITL's
 
 ## Measurements
 
-- Full hop: 0.5 m, hold 3 s, land, disarm (GPS off): heartbeat_period_s=0.24865309475342467, rc3_seen_during_override=1500, max_z=0.79
-- Full hop: 0.5 m, hold 3 s, land, disarm (GPS on): heartbeat_period_s=0.2469543842, rc3_seen_during_override=1500, max_z=0.69
-- Supervisor killed mid-hold (GPS off): override_release_s=1.1140140420000009, gcs_failsafe_s=2.2708277919999986, max_z=0.8
-- Supervisor killed mid-hold (GPS on): override_release_s=0.8006580419999949, gcs_failsafe_s=1.9840580830000007, max_z=0.79
+- Full hop: 0.5 m, hold 3 s, land, disarm (GPS off): heartbeat_period_s=0.24687055951700682, rc3_seen_during_override=1500, max_z=0.77
+- Full hop: 0.5 m, hold 3 s, land, disarm (GPS on): heartbeat_period_s=0.24689736677551022, rc3_seen_during_override=1500, max_z=0.77
+- Supervisor killed mid-hold (GPS off): override_release_s=1.006567750000002, gcs_failsafe_s=2.284875709000005, max_z=0.78
+- Supervisor killed mid-hold (GPS on): override_release_s=0.7690553330000043, gcs_failsafe_s=1.983900166000005, max_z=0.77
 - Telemetry freeze (GPS off): max_z=0.78
-- Telemetry freeze (GPS on): max_z=0.77
-- Authority switched off mid-hold (GPS off): authority_off_to_pilot_throttle_s=0.17762070799997787, max_z=0.78
-- Authority switched off mid-hold (GPS on): authority_off_to_pilot_throttle_s=0.14421241700000564, max_z=0.68
-- Mode changed by the pilot (GPS off): max_z=0.8
-- Mode changed by the pilot (GPS on): max_z=0.69
+- Telemetry freeze (GPS on): max_z=0.78
+- Authority switched off mid-hold (GPS off): authority_off_to_pilot_throttle_s=0.16459437500000718, max_z=0.78
+- Authority switched off mid-hold (GPS on): authority_off_to_pilot_throttle_s=0.11692162500000336, max_z=0.72
+- Mode changed by the pilot (GPS off): max_z=0.79
+- Mode changed by the pilot (GPS on): max_z=0.78
 - Low battery (GPS off): max_z=0.1
 - Low battery (GPS on): max_z=0.1
 - Climb timeout (GPS off): max_z=0.15
 - Climb timeout (GPS on): max_z=0.14
-- Altitude above target + margin (GPS off): max_z=0.77
-- Altitude above target + margin (GPS on): max_z=0.7
-- Safety pilot's radio lost (GPS off): radio_failsafe_latency_s=0.19986924999997768, max_z=0.79
-- Safety pilot's radio lost (GPS on): radio_failsafe_latency_s=0.2364103749999913, max_z=0.78
-- Barometer / EKF goes bad (GPS off): max_z=0.77
-- Barometer / EKF goes bad (GPS on): max_z=0.77
-- Robot server / Gemini goes away mid-hop (GPS off): max_z=0.78
-- Robot server / Gemini goes away mid-hop (GPS on): max_z=0.7
-- Wind drift, the pilot corrects (GPS off): max_z=0.79
-- Wind drift, the pilot corrects (GPS on): max_z=0.69
-- Wind drift, the pilot doesn't correct (GPS off): max_z=0.78
-- Wind drift, the pilot doesn't correct (GPS on): max_z=0.77
+- Altitude above target + margin (GPS off): max_z=0.79
+- Altitude above target + margin (GPS on): max_z=0.72
+- Safety pilot's radio lost (GPS off): radio_failsafe_latency_s=0.22117454199999997, max_z=0.78
+- Safety pilot's radio lost (GPS on): radio_failsafe_latency_s=0.20021566700000903, max_z=0.78
+- Barometer / EKF goes bad (GPS off): max_z=0.79
+- Barometer / EKF goes bad (GPS on): max_z=0.78
+- Robot server / Gemini goes away mid-hop (GPS off): max_z=0.79
+- Robot server / Gemini goes away mid-hop (GPS on): max_z=0.78
+- Wind drift, the pilot corrects (GPS off): max_z=0.78
+- Wind drift, the pilot corrects (GPS on): max_z=0.78
+- Wind drift, the pilot doesn't correct (GPS off): max_z=0.79
+- Wind drift, the pilot doesn't correct (GPS on): max_z=0.78
 
 ## Timelines of failed runs
 
@@ -74,33 +74,33 @@ arming, ended disarmed on the ground, never above the 1.5 m test ceiling (SITL's
 ```
    0.00 s  supervisor CONNECTED: DISCONNECTED -> CONNECTED: heartbeat from the flight controller
    0.00 s  supervisor READY: CONNECTED -> READY: connected, disarmed
-   0.10 s  sitl: text: ArduPilot Ready
-   0.10 s  sitl: text: AHRS: DCM active
+   0.09 s  sitl: text: ArduPilot Ready
+   0.09 s  sitl: text: AHRS: DCM active
    0.29 s  sitl: mode 0 -> 2
    0.39 s  sitl: text: RC6: MotorEStop LOW
-   2.12 s  sitl: text: EKF3 IMU0 initialised
-   2.12 s  sitl: text: EKF3 IMU1 initialised
-   2.12 s  sitl: text: AHRS: EKF3 active
-   3.42 s  sitl: text: EKF3 IMU0 tilt alignment complete
-   3.42 s  sitl: text: EKF3 IMU1 tilt alignment complete
-  21.14 s  supervisor WAIT_AUTHORITY: READY -> WAIT_AUTHORITY: hop 0.5 m, hold 3 s requested
-  23.15 s  sitl: pilot: authority ON
-  23.21 s  supervisor ARMING: WAIT_AUTHORITY -> ARMING: authority switched on freshly; preflight passed
-  23.73 s  supervisor ARMING: arm command sent
-  23.75 s  sitl: text: Arming motors
-  23.75 s  sitl: armed
+   2.09 s  sitl: text: EKF3 IMU0 initialised
+   2.09 s  sitl: text: EKF3 IMU1 initialised
+   2.09 s  sitl: text: AHRS: EKF3 active
+   3.43 s  sitl: text: EKF3 IMU0 tilt alignment complete
+   3.43 s  sitl: text: EKF3 IMU1 tilt alignment complete
+  21.16 s  supervisor WAIT_AUTHORITY: READY -> WAIT_AUTHORITY: hop 0.5 m, hold 3 s requested
+  23.16 s  sitl: pilot: authority ON
+  23.24 s  supervisor ARMING: WAIT_AUTHORITY -> ARMING: authority switched on freshly; preflight passed
+  23.75 s  supervisor ARMING: arm command sent
+  23.77 s  sitl: text: Arming motors
   23.78 s  supervisor CLIMB: ARMING -> CLIMB: armed (no healthy GPS: drift check off, the pilot holds position)
-  28.41 s  supervisor HOLD: CLIMB -> HOLD: reached 0.52 m (target 0.5 m)
-  29.45 s  sitl: harness: SIM_BARO_DISABLE=1
-  29.47 s  sitl: harness: SIM_BAR2_DISABLE=1
-  31.42 s  supervisor LANDING: HOLD -> LANDING: hold of 3 s done
-  31.44 s  sitl: mode 2 -> 9
-  33.46 s  sitl: harness: SIM_BARO_DISABLE=0
-  33.47 s  sitl: harness: SIM_BAR2_DISABLE=0
-  33.59 s  sitl: text: SIM Hit ground at 0.349207 m/s
-  36.04 s  sitl: text: Disarming motors
-  36.04 s  supervisor LANDED: LANDING -> LANDED: landed and disarmed (hold of 3 s done)
-  36.06 s  sitl: disarmed
+  23.86 s  sitl: armed
+  28.42 s  supervisor HOLD: CLIMB -> HOLD: reached 0.52 m (target 0.5 m)
+  29.48 s  sitl: harness: SIM_BARO_DISABLE=1
+  29.49 s  sitl: harness: SIM_BAR2_DISABLE=1
+  31.43 s  supervisor LANDING: HOLD -> LANDING: hold of 3 s done
+  31.45 s  sitl: mode 2 -> 9
+  33.48 s  sitl: harness: SIM_BARO_DISABLE=0
+  33.49 s  sitl: harness: SIM_BAR2_DISABLE=0
+  33.60 s  sitl: text: SIM Hit ground at 0.348022 m/s
+  36.19 s  sitl: text: Disarming motors
+  36.26 s  sitl: disarmed
+  36.29 s  supervisor LANDED: LANDING -> LANDED: landed and disarmed (hold of 3 s done)
 ```
 
 ### Barometer / EKF goes bad (GPS on)
@@ -108,38 +108,38 @@ arming, ended disarmed on the ground, never above the 1.5 m test ceiling (SITL's
 ```
    0.00 s  supervisor CONNECTED: DISCONNECTED -> CONNECTED: heartbeat from the flight controller
    0.00 s  supervisor READY: CONNECTED -> READY: connected, disarmed
-   0.16 s  sitl: text: ArduPilot Ready
-   0.16 s  sitl: text: AHRS: DCM active
-   0.35 s  sitl: mode 0 -> 2
-   0.46 s  sitl: text: RC6: MotorEStop LOW
-   2.16 s  sitl: text: EKF3 IMU0 initialised
-   2.16 s  sitl: text: EKF3 IMU1 initialised
-   2.16 s  sitl: text: AHRS: EKF3 active
-   3.51 s  sitl: text: EKF3 IMU0 tilt alignment complete
-   3.51 s  sitl: text: EKF3 IMU1 tilt alignment complete
-   7.51 s  sitl: text: GPS 1: probing for u-blox at 230400 baud
-   7.53 s  sitl: text: GPS 1: detected u-blox
-  17.74 s  sitl: text: EKF3 IMU0 origin set
-  17.76 s  sitl: text: Field Elevation Set: 30m
-  17.93 s  sitl: text: EKF3 IMU1 origin set
-  21.22 s  supervisor WAIT_AUTHORITY: READY -> WAIT_AUTHORITY: hop 0.5 m, hold 3 s requested
-  23.25 s  sitl: pilot: authority ON
-  23.31 s  supervisor ARMING: WAIT_AUTHORITY -> ARMING: authority switched on freshly; preflight passed
-  23.82 s  supervisor ARMING: arm command sent
-  23.84 s  sitl: text: Arming motors
-  23.87 s  sitl: armed
-  24.03 s  supervisor CLIMB: ARMING -> CLIMB: armed (GPS healthy: drift check on)
-  28.41 s  supervisor HOLD: CLIMB -> HOLD: reached 0.51 m (target 0.5 m)
-  29.46 s  sitl: harness: SIM_BARO_DISABLE=1
-  29.47 s  sitl: harness: SIM_BAR2_DISABLE=1
-  31.43 s  supervisor LANDING: HOLD -> LANDING: hold of 3 s done
-  31.45 s  sitl: mode 2 -> 9
-  33.48 s  sitl: harness: SIM_BARO_DISABLE=0
-  33.50 s  sitl: harness: SIM_BAR2_DISABLE=0
-  33.62 s  sitl: text: SIM Hit ground at 0.349588 m/s
-  36.07 s  sitl: text: Disarming motors
-  36.07 s  sitl: disarmed
-  36.30 s  supervisor LANDED: LANDING -> LANDED: landed and disarmed (hold of 3 s done)
+   0.08 s  sitl: text: ArduPilot Ready
+   0.08 s  sitl: text: AHRS: DCM active
+   0.25 s  sitl: mode 0 -> 2
+   0.37 s  sitl: text: RC6: MotorEStop LOW
+   2.07 s  sitl: text: EKF3 IMU0 initialised
+   2.07 s  sitl: text: EKF3 IMU1 initialised
+   2.07 s  sitl: text: AHRS: EKF3 active
+   3.42 s  sitl: text: EKF3 IMU0 tilt alignment complete
+   3.42 s  sitl: text: EKF3 IMU1 tilt alignment complete
+   7.42 s  sitl: text: GPS 1: probing for u-blox at 230400 baud
+   7.44 s  sitl: text: GPS 1: detected u-blox
+  17.64 s  sitl: text: EKF3 IMU0 origin set
+  17.66 s  sitl: text: Field Elevation Set: 30m
+  17.85 s  sitl: text: EKF3 IMU1 origin set
+  21.16 s  supervisor WAIT_AUTHORITY: READY -> WAIT_AUTHORITY: hop 0.5 m, hold 3 s requested
+  23.18 s  sitl: pilot: authority ON
+  23.23 s  supervisor ARMING: WAIT_AUTHORITY -> ARMING: authority switched on freshly; preflight passed
+  23.74 s  supervisor ARMING: arm command sent
+  23.76 s  sitl: armed
+  23.76 s  sitl: text: Arming motors
+  23.78 s  supervisor CLIMB: ARMING -> CLIMB: armed (GPS healthy: drift check on)
+  28.38 s  supervisor HOLD: CLIMB -> HOLD: reached 0.52 m (target 0.5 m)
+  29.44 s  sitl: harness: SIM_BARO_DISABLE=1
+  29.45 s  sitl: harness: SIM_BAR2_DISABLE=1
+  31.39 s  supervisor LANDING: HOLD -> LANDING: hold of 3 s done
+  31.41 s  sitl: mode 2 -> 9
+  33.43 s  sitl: harness: SIM_BARO_DISABLE=0
+  33.44 s  sitl: harness: SIM_BAR2_DISABLE=0
+  33.50 s  sitl: text: SIM Hit ground at 0.348710 m/s
+  36.09 s  sitl: text: Disarming motors
+  36.16 s  sitl: disarmed
+  36.29 s  supervisor LANDED: LANDING -> LANDED: landed and disarmed (hold of 3 s done)
 ```
 
 ### Wind drift, the pilot doesn't correct (GPS on)
@@ -147,33 +147,33 @@ arming, ended disarmed on the ground, never above the 1.5 m test ceiling (SITL's
 ```
    0.00 s  supervisor CONNECTED: DISCONNECTED -> CONNECTED: heartbeat from the flight controller
    0.00 s  supervisor READY: CONNECTED -> READY: connected, disarmed
-   0.07 s  sitl: text: ArduPilot Ready
-   0.07 s  sitl: text: AHRS: DCM active
+   0.08 s  sitl: text: ArduPilot Ready
+   0.08 s  sitl: text: AHRS: DCM active
    0.27 s  sitl: mode 0 -> 2
-   0.37 s  sitl: text: RC6: MotorEStop LOW
-   2.07 s  sitl: text: EKF3 IMU0 initialised
-   2.07 s  sitl: text: EKF3 IMU1 initialised
-   2.07 s  sitl: text: AHRS: EKF3 active
+   0.36 s  sitl: text: RC6: MotorEStop LOW
+   2.08 s  sitl: text: EKF3 IMU0 initialised
+   2.08 s  sitl: text: EKF3 IMU1 initialised
+   2.08 s  sitl: text: AHRS: EKF3 active
    3.42 s  sitl: text: EKF3 IMU0 tilt alignment complete
    3.42 s  sitl: text: EKF3 IMU1 tilt alignment complete
-   7.43 s  sitl: text: GPS 1: probing for u-blox at 230400 baud
-   7.45 s  sitl: text: GPS 1: detected u-blox
-  17.64 s  sitl: text: EKF3 IMU0 origin set
+   7.44 s  sitl: text: GPS 1: probing for u-blox at 230400 baud
+   7.46 s  sitl: text: GPS 1: detected u-blox
+  17.65 s  sitl: text: EKF3 IMU0 origin set
   17.67 s  sitl: text: Field Elevation Set: 30m
-  17.83 s  sitl: text: EKF3 IMU1 origin set
-  21.14 s  supervisor WAIT_AUTHORITY: READY -> WAIT_AUTHORITY: hop 0.5 m, hold 3 s requested
-  23.16 s  sitl: pilot: authority ON
-  23.24 s  supervisor ARMING: WAIT_AUTHORITY -> ARMING: authority switched on freshly; preflight passed
+  17.85 s  sitl: text: EKF3 IMU1 origin set
+  21.15 s  supervisor WAIT_AUTHORITY: READY -> WAIT_AUTHORITY: hop 0.5 m, hold 3 s requested
+  23.15 s  sitl: pilot: authority ON
+  23.22 s  supervisor ARMING: WAIT_AUTHORITY -> ARMING: authority switched on freshly; preflight passed
   23.74 s  supervisor ARMING: arm command sent
-  23.77 s  sitl: armed
-  23.77 s  sitl: text: Arming motors
-  23.79 s  supervisor CLIMB: ARMING -> CLIMB: armed (GPS healthy: drift check on)
-  28.33 s  supervisor HOLD: CLIMB -> HOLD: reached 0.51 m (target 0.5 m)
-  31.33 s  supervisor LANDING: HOLD -> LANDING: hold of 3 s done
-  31.36 s  sitl: mode 2 -> 9
-  33.60 s  sitl: text: SIM Hit ground at 0.337561 m/s
-  36.04 s  sitl: text: Disarming motors
-  36.07 s  sitl: disarmed
-  36.29 s  supervisor LANDED: LANDING -> LANDED: landed and disarmed (hold of 3 s done)
+  23.76 s  sitl: armed
+  23.76 s  sitl: text: Arming motors
+  23.77 s  supervisor CLIMB: ARMING -> CLIMB: armed (GPS healthy: drift check on)
+  28.37 s  supervisor HOLD: CLIMB -> HOLD: reached 0.51 m (target 0.5 m)
+  31.38 s  supervisor LANDING: HOLD -> LANDING: hold of 3 s done
+  31.41 s  sitl: mode 2 -> 9
+  33.60 s  sitl: text: SIM Hit ground at 0.338122 m/s
+  36.19 s  sitl: text: Disarming motors
+  36.26 s  sitl: disarmed
+  36.26 s  supervisor LANDED: LANDING -> LANDED: landed and disarmed (hold of 3 s done)
 ```
 

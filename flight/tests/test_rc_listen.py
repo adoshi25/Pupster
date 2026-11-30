@@ -142,3 +142,25 @@ def test_cli_refuses_without_bench_flag(capsys):
     assert rc_listen.main(["--port", "/dev/null"]) == 2
     assert "refused" in capsys.readouterr().out
     assert rc_listen.main(["--port", "/dev/null", "--props-off-battery-in", "--seconds", "500"]) == 2
+
+
+def test_statustexts_are_printed_and_a_radio_failsafe_is_noted():
+    clock = Clock()
+
+    class Talky(FakeRC):
+        def write(self, data):
+            n = super().write(data)
+            if len(self.written) == 3:  # mid-run, as when the battery goes in or the transmitter goes off
+                self.mav.statustext_send(4, b"RCInput: decoding SBUS(1)")
+                self.mav.statustext_send(4, b"Radio Failsafe")
+            return n
+
+    fc = Talky(clock, lambda t: [1500] * 8)
+    lines = []
+    res = rc_listen.listen(fc, 2.0, clock=clock, out=lines.append)
+    assert any("ArduPilot: Radio Failsafe" in l for l in lines)
+    text = rc_listen.summary(res)
+    assert "protocol: SBUS(1)" in text and "radio failsafe" in text
+    for f in fc.written:
+        (m,) = mavlink.MAVLink(None).parse_buffer(f)
+        assert m.get_type() == "COMMAND_LONG" and m.command == mavlink.MAV_CMD_REQUEST_MESSAGE
