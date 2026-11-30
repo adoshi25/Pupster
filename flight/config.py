@@ -85,6 +85,10 @@ class FlightConfig:
     backup_disarm_after_s: float = 2.0  # PROPOSAL: give LAND's own disarm 2 s on the ground before the backup disarm
     # D-land-1 (SITL, 4 m/s wind with GPS): LAND leaned into the wind on the ground, its land detector never fired
     # and ArduPilot refuses a GCS disarm until it does. Tell the pilot to kill when it is plainly down.
+    # D-motor-1 (SITL): one motor at 60% thrust pinned its output at MOT_SPIN_MAX (1949 us) and ArduPilot said nothing.
+    motor_count: int = 4  # fixed: a quad (SERVO_OUTPUT_RAW servo1..4)
+    motor_saturation_pwm: int = 1940  # PROPOSAL: at or above this a motor has no thrust left (spin max 0.95 = 1950 us)
+    motor_saturation_s: float = 0.5  # PROPOSAL: ... for 0.5 s in CLIMB or HOLD -> LAND (weak motor, damaged prop, too heavy)
     stuck_ground_alt_m: float = 0.15  # PROPOSAL: in LAND, at or below 0.15 m ...
     stuck_ground_climb_mps: float = 0.15  # PROPOSAL: ... and |climb| under 0.15 m/s ...
     stuck_ground_s: float = 4.0  # PROPOSAL: ... for 4 s while ArduPilot still says flying: ask the pilot for the kill switch

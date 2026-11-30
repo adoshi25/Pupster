@@ -294,6 +294,22 @@ def baro_frozen(gps: bool) -> Outcome:
     }, f"LANDING: {reason} (true peak {sim.vehicle.max_z:.2f} m)")
 
 
+def motor_weak(gps: bool) -> Outcome:
+    """D-motor-1: motor 1 at 40% thrust in the hold runs at full output; SITL showed ArduPilot says nothing."""
+    sim = build(gps)
+    request_hop_and_hand_over(sim)
+    _in_hold(sim)
+    t0 = sim.clock()
+    sim.vehicle.motor_mul[0] = 0.4
+    run_to_state(sim, State.LANDING, 3.0)
+    reacted = sim.clock() - t0
+    reason = sim.supervisor.land_reason
+    settle(sim)
+    return finish("One motor weak in the hold", sim, {
+        "LANDING on motor saturation within 1.5 s": "motor 1 at full output" in reason and reacted <= 1.5,
+    }, f"LANDING after {reacted:.2f} s: {reason}")
+
+
 def robot_server_crash(gps: bool) -> Outcome:
     sim = build(gps)
     request_hop_and_hand_over(sim)
@@ -339,7 +355,7 @@ def wind_drift_uncorrected(gps: bool) -> Outcome:
 
 SCENARIOS: List[Callable[[bool], Outcome]] = [
     full_hop, supervisor_killed, telemetry_freeze, authority_off, mode_changed, low_battery, climb_timeout,
-    altitude_ceiling, radio_loss, baro_bad, baro_frozen, robot_server_crash, wind_pilot_corrects, wind_drift_uncorrected,
+    altitude_ceiling, radio_loss, baro_bad, baro_frozen, motor_weak, robot_server_crash, wind_pilot_corrects, wind_drift_uncorrected,
 ]
 
 

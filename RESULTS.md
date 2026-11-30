@@ -28,6 +28,8 @@ Every row has to be repeated in SITL and on the bench (PLAN.md steps 13 and 16).
 | Barometer dies | on | PASS | LANDING after 0.04 s: barometer reports unhealthy in flight (ArduPilot SYS_STATUS): altitude can't be trusted |
 | Barometer freezes during the climb | off | PASS | LANDING: altitude estimate disagrees with the vertical speed: the climb rate says +0.25 m over 1 s, the altitude moved +0.00 m (limit 0.25 m apart; stuck barometer?). Pilot: if it keeps climbing, take over (true peak 0.32 m) |
 | Barometer freezes during the climb | on | PASS | LANDING: altitude estimate disagrees with the vertical speed: the climb rate says +0.25 m over 1 s, the altitude moved +0.00 m (limit 0.25 m apart; stuck barometer?). Pilot: if it keeps climbing, take over (true peak 0.32 m) |
+| One motor weak in the hold | off | PASS | LANDING after 0.56 s: motor 1 at full output for 0.5 s (at or above 1940 us, limit 0.5 s): no thrust margin (weak motor or damaged prop?) |
+| One motor weak in the hold | on | PASS | LANDING after 0.56 s: motor 1 at full output for 0.5 s (at or above 1940 us, limit 0.5 s): no thrust margin (weak motor or damaged prop?) |
 | Robot server / Gemini goes away mid-hop | off | PASS | landed and disarmed (hold of 3 s done) |
 | Robot server / Gemini goes away mid-hop | on | PASS | landed and disarmed (hold of 3 s done) |
 | Wind drift, the pilot corrects | off | PASS | max 0.02 m from takeoff; landed and disarmed (hold of 3 s done) |
@@ -35,7 +37,7 @@ Every row has to be repeated in SITL and on the bench (PLAN.md steps 13 and 16).
 | Wind drift, the pilot doesn't correct | off | PASS | no drift check without GPS; drifted 17.0 m (the pilot and the tether are the only protection) |
 | Wind drift, the pilot doesn't correct | on | PASS | LANDING: drifted 3.3 m from the takeoff point (GPS; limit 3 m) |
 
-28 of 28 scenario runs passed.
+30 of 30 scenario runs passed.
 
 Checks on every run: never overrode a channel other than 3, never wrote a parameter, never forced
 arming, ended disarmed on the ground, never above the 1.5 m test ceiling.

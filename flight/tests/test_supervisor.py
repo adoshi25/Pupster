@@ -697,3 +697,25 @@ def test_no_kill_request_while_ardupilot_lands_normally():
                climb_mps=0.0, landed_state=LANDED_ON_GROUND)
     r.tick(6.0)
     assert not r.sup.status()["pilot_action"]
+
+
+def test_a_motor_pinned_at_full_output_lands_and_a_blip_does_not():
+    r = Rig()
+    r.to_hold()
+    r.link.set(motor_pwm=(1600, 1950, 1600, 1600), motor_age=0.05)
+    r.tick(0.3)
+    r.link.set(motor_pwm=(1600, 1700, 1600, 1600))  # a 0.3 s blip: fine
+    r.tick(0.3)
+    r.link.set(motor_pwm=(1600, 1950, 1600, 1600))
+    r.tick(0.3)
+    assert r.sup.state == State.HOLD
+    r.tick(0.4)
+    assert r.sup.state == State.LANDING and "motor 2 at full output" in r.sup.land_reason
+
+
+def test_a_stale_motor_stream_is_not_counted():
+    r = Rig()
+    r.to_hold()
+    r.link.set(motor_pwm=(1950, 1600, 1600, 1600), motor_age=2.0)
+    r.tick(1.0)
+    assert r.sup.state == State.HOLD

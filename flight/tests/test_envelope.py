@@ -407,3 +407,10 @@ def test_prearm_failing_blocks_preflight_unknown_does_not():
     assert E.check_prearm(replace(t, prearm_ok=False))
     assert E.check_prearm(replace(t, prearm_ok=True)) is None
     assert E.check_prearm(t) is None  # not reported (older firmware, the fake): no opinion
+
+
+def test_motor_saturation():
+    assert E.check_motors([], CFG) is None  # no SERVO_OUTPUT_RAW stream: nothing to judge
+    assert E.check_motors([0.0, 0.4, 0.0, 0.0], CFG) is None
+    r = E.check_motors([0.0, 0.0, 0.6, 0.0], CFG)
+    assert r and "motor 3" in r and "1940 us" in r and "0.5 s" in r

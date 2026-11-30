@@ -60,7 +60,7 @@ DEFAULT_PARAMS: Dict[str, float] = {
 DEFAULT_RATES = {
     "HEARTBEAT": 1.0, "ATTITUDE": 10.0, "GLOBAL_POSITION_INT": 10.0, "VFR_HUD": 10.0, "SCALED_PRESSURE": 5.0,
     "SYS_STATUS": 2.0, "BATTERY_STATUS": 2.0, "RC_CHANNELS": 5.0, "EKF_STATUS_REPORT": 2.0, "GPS_RAW_INT": 2.0,
-    "EXTENDED_SYS_STATE": 0.0,
+    "EXTENDED_SYS_STATE": 0.0, "SERVO_OUTPUT_RAW": 2.0,
 }
 _MSG_IDS = {name: getattr(mavlink, f"MAVLINK_MSG_ID_{name}") for name in DEFAULT_RATES}
 
@@ -164,6 +164,7 @@ class FakeVehicle:
         self.ekf_alt = 0.0
         self.baro_alt = 0.0
         self.baro_ok = True  # False = the sensor died (SIM_BARO_DISABLE): unhealthy at once, estimate stuck
+        self.motor_mul = [1.0, 1.0, 1.0, 1.0]  # thrust per motor (SIM_ENGINE_MUL); a weak one runs harder (D-motor-1)
         self.baro_frozen = False  # True = readings stuck but still reported healthy (SIM_BARO_FREEZE)
         self.baro_dead_for = 0.0
         self.stuck_target: Optional[float] = None  # AltHold's height target while the estimate is stuck
@@ -606,6 +607,14 @@ class FakeVehicle:
             return "low"
         return ""
 
+    def motor_outputs(self) -> List[int]:
+        """PWM per motor: idle disarmed or killed; hover 0.45 (SITL model) a bit more climbing; a weak motor is
+        driven harder to make the same thrust, up to MOT_SPIN_MAX 0.95 (1950 us)."""
+        if not self.armed or self.pilot.kill:
+            return [1000] * 4
+        base = 0.0 if self.landed else 0.45 + (0.05 if self.true_vz > 0.1 else 0.0)
+        return [int(1000 + 1000 * min(0.95, base / max(mul, 1e-3))) for mul in self.motor_mul]
+
     def baro_stuck(self) -> bool:
         return self.baro_frozen or not self.baro_ok
 
@@ -681,6 +690,8 @@ class FakeVehicle:
             n = len(self.pilot_channels())
             ch = [self._radio_in(i) for i in range(1, n + 1)] + [0] * (18 - n)
             m.rc_channels_send(boot_ms, n, *ch, 200)
+        if self._due("SERVO_OUTPUT_RAW"):
+            m.servo_output_raw_send(int(now * 1e6) & 0xFFFFFFFF, 0, *self.motor_outputs(), *([0] * 4))
         if self._due("EKF_STATUS_REPORT"):
             # SITL: with the baro dead, EKF3 kept its vertical flags for 5.0 s (SYS_STATUS said unhealthy at once)
             vert_ok = self.baro_ok or self.baro_dead_for < 5.0

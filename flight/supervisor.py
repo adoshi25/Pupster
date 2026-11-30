@@ -108,6 +108,7 @@ class Supervisor:
         # (t, altitude, climb rate) while airborne, for the altitude-vs-climb check (D-baro-1)
         self._vertical: Deque[Tuple[float, float, float]] = collections.deque()
         self._vertical_source: Optional[str] = None
+        self._motor_sat_since: Dict[int, float] = {}  # motor index -> when it reached full output (D-motor-1)
         # the current hop
         self.height_m = 0.0
         self.hold_s = 0.0
@@ -371,6 +372,7 @@ class Supervisor:
         if t.armed:
             self.takeoff_gps = (t.gps_lat_deg, t.gps_lon_deg) if E.gps_healthy(t, self.cfg) else None
             self._vertical.clear()
+            self._motor_sat_since.clear()
             self._to(State.CLIMB, "armed" + (" (GPS healthy: drift check on)" if self.takeoff_gps else
                                              " (no healthy GPS: drift check off, the pilot holds position)"))
             self.link.send_throttle(self.cfg.climb_pwm)
@@ -401,7 +403,7 @@ class Supervisor:
         self._track_vertical(t)
         reasons = E.inflight_reasons(t, self.cfg, target_m=self.height_m, takeoff_gps=self.takeoff_gps,
                                      pupper=self.pupper, loop_period_s=self.last_period, pack=self.pack(),
-                                     vertical=list(self._vertical))
+                                     vertical=list(self._vertical), motors_saturated_s=self._track_motors(t))
         if reasons:
             self._to_landing(reasons[0])
             return True
@@ -526,6 +528,21 @@ class Supervisor:
         self._vertical.append((t.now, t.altitude.value_m, t.climb_mps))
         while self._vertical and self._vertical[0][0] < t.now - 2.0 * self.cfg.alt_consistency_window_s:
             self._vertical.popleft()
+
+    def _track_motors(self, t: Telemetry) -> List[float]:
+        """Seconds each motor has been at full output, counted only over fresh SERVO_OUTPUT_RAW (no stream: [])."""
+        if not t.motor_pwm or t.motor_age is None or t.motor_age > self.cfg.flight_telemetry_max_age_s:
+            self._motor_sat_since.clear()
+            return []
+        out = []
+        for i, pwm in enumerate(t.motor_pwm):
+            if pwm >= self.cfg.motor_saturation_pwm:
+                since = self._motor_sat_since.setdefault(i, t.now)
+                out.append(t.now - since)
+            else:
+                self._motor_sat_since.pop(i, None)
+                out.append(0.0)
+        return out
 
     def _track_ground(self, t: Telemetry, now: float) -> None:
         if t.altitude is not None and t.altitude.age_s <= 1.0 and not t.armed:

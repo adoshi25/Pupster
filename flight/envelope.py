@@ -325,6 +325,17 @@ def check_altitude_consistent(samples: Sequence[tuple], cfg: FlightConfig) -> Re
     return None
 
 
+def check_motors(saturated_for_s: Sequence[float], cfg: FlightConfig) -> Reason:
+    """D-motor-1: a motor pinned at its maximum has no thrust margin left (weak motor, broken prop, overweight).
+    saturated_for_s[i] = seconds motor i+1 has been at or above motor_saturation_pwm without a break."""
+    worst = max(range(len(saturated_for_s)), key=lambda i: saturated_for_s[i], default=None)
+    if worst is not None and saturated_for_s[worst] >= cfg.motor_saturation_s:
+        return (f"motor {worst + 1} at full output for {saturated_for_s[worst]:.1f} s (at or above "
+                f"{cfg.motor_saturation_pwm} us, limit {cfg.motor_saturation_s:g} s): no thrust margin "
+                "(weak motor or damaged prop?)")
+    return None
+
+
 def check_tilt(t: Telemetry, cfg: FlightConfig) -> Reason:
     tilt = t.tilt_deg
     if tilt is None:
@@ -416,7 +427,8 @@ def check_rc_flight(t: Telemetry, cfg: FlightConfig) -> Reason:
 
 def inflight_reasons(t: Telemetry, cfg: FlightConfig, *, target_m: float, takeoff_gps: Optional[tuple],
                      pupper: Optional[PupperReport], loop_period_s: Optional[float],
-                     pack: Optional[PackState] = None, vertical: Sequence[tuple] = ()) -> List[str]:
+                     pack: Optional[PackState] = None, vertical: Sequence[tuple] = (),
+                     motors_saturated_s: Sequence[float] = ()) -> List[str]:
     """Every in-flight reason to LAND, in priority order. Empty list = keep going."""
     stale = check_link_alive(t, cfg) or check_telemetry_fresh(t, cfg.flight_telemetry_max_age_s,
                                                              cfg.flight_heartbeat_max_age_s)
@@ -429,6 +441,7 @@ def inflight_reasons(t: Telemetry, cfg: FlightConfig, *, target_m: float, takeof
         check_altitude_consistent(vertical, cfg),
         check_altitude_limits(t.altitude.value_m, target_m, cfg) if t.altitude else None,
         check_tilt(t, cfg),
+        check_motors(motors_saturated_s, cfg),
         check_vertical_speed(t.climb_mps, cfg),
         check_battery_flight(t, cfg, pack),
         check_gps_drift(t, takeoff_gps, cfg),

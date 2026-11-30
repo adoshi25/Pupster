@@ -55,6 +55,7 @@ STREAMS = {
     mavlink.MAVLINK_MSG_ID_EKF_STATUS_REPORT: 10,
     mavlink.MAVLINK_MSG_ID_GPS_RAW_INT: 5,
     mavlink.MAVLINK_MSG_ID_EXTENDED_SYS_STATE: 5,
+    mavlink.MAVLINK_MSG_ID_SERVO_OUTPUT_RAW: 10,  # motor outputs: saturation check (D-motor-1)
 }
 
 
@@ -229,6 +230,10 @@ class MavLink:
                       gps_hdop=None if gps.eph == 65535 else gps.eph / 100.0,
                       gps_lat_deg=gps.lat / 1e7 if gps.fix_type >= 2 else None,
                       gps_lon_deg=gps.lon / 1e7 if gps.fix_type >= 2 else None, gps_age=self.age("GPS_RAW_INT"))
+        servo = self.last("SERVO_OUTPUT_RAW")
+        if servo is not None:
+            kw.update(motor_pwm=tuple(getattr(servo, f"servo{i}_raw") for i in range(1, self.cfg.motor_count + 1)),
+                      motor_age=self.age("SERVO_OUTPUT_RAW"))
         ext = self.last("EXTENDED_SYS_STATE")
         if ext is not None:
             kw.update(landed_state=ext.landed_state, landed_age=self.age("EXTENDED_SYS_STATE"))

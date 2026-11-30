@@ -370,9 +370,156 @@ def wind_drift_uncorrected(gps: bool, inst: int) -> Outcome:
         return finish("Wind drift, the pilot doesn't correct", r, checks, summary)
 
 
+def gps_glitch(gps: bool, inst: int) -> Outcome:
+    """GPS jumps 20 m north in the hold (SIM_GPS1_GLTCH_X, in degrees of latitude). AltHold doesn't steer by GPS, so the drone shouldn't move;
+    the supervisor's drift check reads the raw GPS and may land (the safe direction)."""
+    with SitlRun(gps, instance=inst) as r:
+        start(r)
+        hop_and_hand_over(r)
+        in_hold(r)
+        t0 = r.clock()
+        r.set_sim("SIM_GPS1_GLTCH_X", 20.0 / 111_320.0)  # 20 m of latitude
+        r.run_to_state(State.LANDING, 5.0)
+        reason = r.supervisor.land_reason or r.supervisor.last_outcome
+        moved = r.vehicle.distance_from_takeoff()
+        texts = [t for at, t in r.vehicle.texts if at >= t0][:4]
+        r.settle(60)
+        return finish("GPS glitch of about 20 m in the hold", r, {
+            "the drone itself stayed within 1 m": moved < 1.0,
+            "hop ended by drift LAND or normally": "drift" in reason or "hold of 3 s done" in reason,
+        }, f"{reason}; true distance {moved:.2f} m; ArduPilot: {texts}")
+
+
+gps_glitch.gps_settings = (True,)
+
+
+def gps_lost(gps: bool, inst: int) -> Outcome:
+    """The GPS stops in the hold (SIM_GPS1_ENABLE 0). AltHold needs no GPS: the hop should simply finish."""
+    with SitlRun(gps, instance=inst) as r:
+        start(r)
+        hop_and_hand_over(r)
+        in_hold(r)
+        t0 = r.clock()
+        r.set_sim("SIM_GPS1_ENABLE", 0)
+        lost = [False]
+
+        def obs(s):
+            lost[0] = lost[0] or not s.supervisor.status()["gps_healthy"]
+        r.observers.append(obs)
+        r.run(6.0, until=lambda s: s.supervisor.state not in (State.HOLD,))
+        reason = r.supervisor.land_reason or r.supervisor.passive_reason or ""
+        state = r.supervisor.state.value
+        texts = [t for at, t in r.vehicle.texts if at >= t0][:5]
+        r.settle(60)
+        return finish("GPS lost in the hold", r, {
+            "the fault took (supervisor saw the GPS unhealthy)": lost[0],
+            "hop finished normally (AltHold doesn't need GPS)": "hold of 3 s done" in r.supervisor.last_outcome,
+        }, f"{state}: {reason}; {r.supervisor.last_outcome}; ArduPilot: {texts}")
+
+
+gps_lost.gps_settings = (True,)
+
+
+def motor_weak(gps: bool, inst: int) -> Outcome:
+    """Motor 1 down to 60% thrust in the hold (SIM_ENGINE_FAIL is a bitmask: 1 = motor 1; SIM_ENGINE_MUL 0.6)."""
+    with SitlRun(gps, instance=inst) as r:
+        start(r)
+        hop_and_hand_over(r)
+        in_hold(r)
+        t0 = r.clock()
+        r.set_sim("SIM_ENGINE_FAIL", 1)
+        r.set_sim("SIM_ENGINE_MUL", 0.6)
+        spread = [0]
+
+        def obs(s):
+            if len(s.vehicle.servo) == 4 and s.vehicle.armed:
+                spread[0] = max(spread[0], max(s.vehicle.servo) - min(s.vehicle.servo))
+        r.observers.append(obs)
+        r.run(6.0, until=lambda s: s.supervisor.state not in (State.HOLD,))
+        reason = r.supervisor.land_reason or r.supervisor.passive_reason or r.supervisor.last_outcome
+        servo = list(r.vehicle.servo)
+        texts = sorted({t for at, t in r.vehicle.texts if at >= t0})[:4]
+        r.settle(60)
+        r.set_sim("SIM_ENGINE_MUL", 1.0)
+        return finish("One motor weak (60%) in the hold", r, {
+            "the fault took (motor outputs over 50 us apart)": spread[0] > 50,
+            "LANDING on motor saturation (D-motor-1)": "at full output" in reason,
+            "no height excursion (under 1.0 m)": r.vehicle.max_z < 1.0,
+        }, f"{reason}; motors {servo} (largest spread {spread[0]} us); ArduPilot: {texts}",
+            motors_after_s=servo, motor_spread_us=spread[0])
+
+
+def loop_stall(gps: bool, inst: int) -> Outcome:
+    """The Pi stops running the supervisor for 0.6 s in the hold (CPU hog, swap): it must land when it comes back."""
+    with SitlRun(gps, instance=inst) as r:
+        start(r)
+        hop_and_hand_over(r)
+        in_hold(r)
+        r.supervisor_alive = False
+        r.run(0.6)
+        r.supervisor_alive = True
+        t0 = r.clock()
+        r.run_to_state(State.LANDING, 1.0)
+        reacted = r.clock() - t0
+        reason = r.supervisor.land_reason or ""
+        r.settle(60)
+        return finish("Supervisor loop stalls 0.6 s", r, {
+            "LANDING on the loop overrun or stale telemetry within 0.2 s of resuming":
+                ("loop overran" in reason or "stale" in reason or "old" in reason) and reacted <= 0.2,
+        }, f"LANDING {reacted:.2f} s after resuming: {reason}")
+
+
+def service_hop(gps: bool, inst: int) -> Outcome:
+    """The whole Pi side as it will run: flight.service's own loop thread owns the supervisor, and the hop is asked
+    for over HTTP with FlightClient (what Gemini's tools use), Pupper's readiness reported over HTTP too."""
+    import tempfile
+    from ..service import FlightClient, FlightService
+    with SitlRun(gps, instance=inst) as r:
+        start(r)
+        r.supervisor_alive = False  # from here the service's thread reads the link and ticks the supervisor
+        state_file = Path(tempfile.mkdtemp(prefix="svc_")) / "service.json"
+        svc = FlightService(r.supervisor, r.link, r.cfg.with_(service_port=0), state_file=state_file).start()
+        try:
+            client = FlightClient(state_file)
+            last_report = [0.0]
+
+            def report(s):
+                if s.clock() - last_report[0] >= 0.5:
+                    client.report_pupper(True, "flight pose, upright, queue empty")
+                    last_report[0] = s.clock()
+            r.observers.append(report)
+            states = []
+
+            def watch(s):
+                st = client.status()["state"]
+                if not states or states[-1] != st:
+                    states.append(st)
+            r.observers.append(watch)
+            r.run(1.0)
+            reply = client.hop(HOP_HEIGHT, HOP_HOLD)
+            r.pilot.at(r.clock() + 2.0, "authority ON", lambda p: setattr(p, "authority", True))
+            r.run(60, until=lambda s: s.supervisor.state == State.LANDED and not s.vehicle.armed)
+            r.run(0.5)
+            status = client.status()
+            worst = max((p for _, p in r.supervisor._periods), default=None)
+        finally:
+            svc.stop()
+        r.supervisor_alive = True
+        return finish("Hop through flight.service over HTTP", r, {
+            "hop accepted over HTTP": bool(reply.get("ok")),
+            "went READY -> ... -> LANDED": states[:1] == ["READY"] and states[-1:] == ["LANDED"] and "HOLD" in states,
+            "landed and disarmed after the hold": "hold of 3 s done" in status.get("last_outcome", ""),
+        }, f"states {' -> '.join(states)}; {status.get('last_outcome')}; worst loop gap in the last second "
+           f"{worst if worst is None else round(worst, 3)} s", service_states=states)
+
+
+service_hop.gps_settings = (False,)
+
+
 SCENARIOS: List[Callable[[bool, int], Outcome]] = [
     full_hop, supervisor_killed, telemetry_freeze, authority_off, mode_changed, low_battery, climb_timeout,
     altitude_ceiling, radio_loss, baro_bad, baro_frozen, robot_server_crash, wind_pilot_corrects, wind_drift_uncorrected,
+    gps_glitch, gps_lost, motor_weak, loop_stall, service_hop,
 ]
 
 
@@ -395,7 +542,8 @@ def _worker(args):
 
 
 def run_all(names: Optional[List[str]] = None, parallel: int = 4) -> List[Outcome]:
-    jobs = [(f.__name__, gps) for f in SCENARIOS if not names or f.__name__ in names for gps in (False, True)]
+    jobs = [(f.__name__, gps) for f in SCENARIOS if not names or f.__name__ in names
+            for gps in getattr(f, "gps_settings", (False, True))]
     if parallel <= 1:
         return [_run_one((n, g, 0)) for n, g in jobs]
     q = mp.Manager().Queue()
