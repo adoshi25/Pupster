@@ -1,0 +1,40 @@
+"""Config sanity: the defaults validate, and unsafe edits are refused."""
+
+import pytest
+
+from flight.config import DEFAULT, FlightConfig, mode_name
+
+
+def test_defaults_validate():
+    DEFAULT.validate()
+    assert DEFAULT.override_channels_allowed == (3,)
+
+
+def test_yaw_only_when_flag_set():
+    assert DEFAULT.with_(allow_yaw_override=True).override_channels_allowed == (3, 4)
+
+
+@pytest.mark.parametrize("changes, words", [
+    ({"service_host": "0.0.0.0"}, "localhost"),
+    ({"climb_step_pwm": 80}, "thr_dz_pwm"),
+    ({"allowed_heights_m": (0.5, 1.2)}, "ceiling"),
+    ({"throttle_channel": 7}, "throttle channel"),
+])
+def test_unsafe_configs_refused(changes, words):
+    with pytest.raises(ValueError, match=words):
+        FlightConfig(**changes).validate()
+
+
+def test_every_field_is_marked_a_proposal():
+    """Each field in config.py carries a comment (PROPOSAL, or 'fixed')."""
+    import dataclasses
+    import inspect
+    import flight.config as c
+    src = inspect.getsource(c.FlightConfig)
+    for f in dataclasses.fields(FlightConfig):
+        line = next(l for l in src.splitlines() if l.strip().startswith(f.name + ":"))
+        assert "PROPOSAL" in line or "fixed" in line, f.name
+
+
+def test_mode_names():
+    assert mode_name(2) == "ALT_HOLD" and mode_name(9) == "LAND" and mode_name(None) == "unknown"

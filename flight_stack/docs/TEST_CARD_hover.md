@@ -1,0 +1,43 @@
+# Test card: first tethered manual hover (ArduPilot)
+
+Goal: a stable manual hover in ALT_HOLD on the tether; learn hover throttle, current and sag. The Pi may log
+(`flight.service --serial ... --supervised-flight-test`) but the supervisor never gets authority today:
+the authority switch stays OFF the whole time.
+Pack: 5200 mAh 100C 6S. Expect ~45 A at hover (~9C), ~0.2 V/cell of sag.
+
+## Roles
+- Safety pilot: transmitter (sticks, mode, kill, authority OFF). Calls aborts.
+- Operator: laptop, watches voltage, current, mAh used, vibration; calls out battery numbers every 30 s.
+- Spotter: area and tether.
+
+## Before arming
+- [ ] Props-off setup done (motor order, direction, calibration, failsafes) and `golden.parm` checked with `flight.params.check` (no differences).
+- [ ] Failsafes tested this session, props off: radio off leads to LAND; GCS heartbeat loss leads to LAND; kill switch stops motors.
+- [ ] Tether caps height at the 1.5 m test ceiling and can't reach the props. Area clear.
+- [ ] Pupper in its flight pose (or relaxed and strapped if no flight pose controller yet), ears not driven, safety line on.
+- [ ] Pack resting at or above 4.1 V/cell (24.6 V). BATT_CAPACITY 5200 and the battery failsafes match safety_params.yaml.
+- [ ] Mode STABILIZE or ALT_HOLD, kill switch RUN, authority switch OFF, throttle minimum.
+
+## Battery limits for this test
+- Each hover: at most 60 s, then land, disarm, 2 min cooldown.
+- Per pack today: at most 3 min armed in total, or 3640 mAh used (70%), or 3.6 V/cell under load, whichever comes first.
+- ArduPilot's own failsafe (1300 mAh left, or 3.5 V/cell sag-compensated) is the backup: if it fires, land and end the session.
+
+## Procedure
+1. Arm in STABILIZE, lift to ~0.3 m, switch to ALT_HOLD, centre throttle. Hover 20 s. Pilot holds position with roll and pitch.
+2. Land (pilot, or switch to LAND). Disarm. Read MOT_THST_HOVER, current at hover, loaded V/cell, mAh used.
+3. If steady, repeat with up to 60 s hovers.
+
+## Abort calls
+- "LAND": pilot flips to LAND (or lands manually).
+- "KILL": kill switch. Only at very low height or a flyaway, decided before the flight.
+- "TETHER" / "STOP": land at once.
+
+## Go / no-go for supervised hops
+- Go: steady ALT_HOLD hover holding height within about ±0.2 m, hover throttle under 65%, vibration levels acceptable in the log, no failsafe surprises.
+- No-go: oscillation (tune or run AutoTune first), height wandering more than ±0.3 m, hot motors, sag under 3.6 V/cell at hover on a fresh pack.
+
+## Record
+MOT_THST_HOVER, hover current (A), loaded and resting V/cell, mAh per minute of hover, vibration (VIBE) levels,
+height hold quality, wind, any failsafe messages. Send the .bin log to the team.
+These numbers replace the guesses in config.py (hop reserve, sag threshold) and in DECISIONS D-bat-8.

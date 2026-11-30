@@ -1,0 +1,180 @@
+"""Every limit, timing and threshold the flight stack uses, in one place.
+
+Source: context/DESIGN.md §5 (the supervised hop) and §6 (checks). Every value
+below is a PROPOSAL for the student to confirm (and then tune in ArduPilot SITL
+and on the bench). Nothing here has been measured on the real drone yet.
+
+Units are SI inside (m, s, m/s, V, mAh); RC values are PWM microseconds; angles
+are degrees only where the name says `_deg`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from typing import Tuple
+
+# ArduCopter flight mode numbers (HEARTBEAT.custom_mode). Verified against the
+# ArduPilot docs, see ASSUMPTIONS.md.
+MODE_STABILIZE = 0
+MODE_ALT_HOLD = 2
+MODE_LAND = 9
+MODE_NAMES = {0: "STABILIZE", 1: "ACRO", 2: "ALT_HOLD", 3: "AUTO", 4: "GUIDED", 5: "LOITER", 6: "RTL",
+              9: "LAND", 16: "POSHOLD", 17: "BRAKE"}
+
+
+def mode_name(mode: int | None) -> str:
+    """A flight mode number in words ("ALT_HOLD"), or "unknown"."""
+    if mode is None:
+        return "unknown"
+    return MODE_NAMES.get(mode, f"mode {mode}")
+
+
+@dataclass(frozen=True)
+class FlightConfig:
+    """All limits for one supervised hop. Frozen: change it with `replace()`.
+
+    Every field is a proposal for the student to confirm (see each comment).
+    """
+
+    # ------------------------------------------------------------- MAVLink identity
+    gcs_system_id: int = 255  # PROPOSAL: must equal the GCS sysid ArduPilot watches (SYSID_MYGCS / MAV_GCS_SYSID)
+    gcs_component_id: int = 190  # PROPOSAL: MAV_COMP_ID_MISSIONPLANNER, a normal GCS component id
+    target_system: int = 1  # PROPOSAL: the flight controller's SYSID_THISMAV (default 1)
+    target_component: int = 1  # PROPOSAL: MAV_COMP_ID_AUTOPILOT1
+    heartbeat_hz: float = 2.0  # PROPOSAL: GCS heartbeat rate; well inside FS_GCS_TIMEOUT
+    expected_vehicle_type: int = 2  # PROPOSAL: MAV_TYPE_QUADROTOR
+    expected_autopilot: int = 3  # PROPOSAL: MAV_AUTOPILOT_ARDUPILOTMEGA
+    expected_firmware_prefix: Tuple[int, int] = (4, 7)  # PROPOSAL: the board runs ArduCopter 4.7.3 (inventory, lab 1); golden params get made on it
+
+    # ------------------------------------------------------------- RC channels (1-based)
+    throttle_channel: int = 3  # PROPOSAL: ArduPilot default RCMAP_THROTTLE
+    yaw_channel: int = 4  # PROPOSAL: ArduPilot default RCMAP_YAW (only used if allow_yaw_override)
+    allow_yaw_override: bool = False  # PROPOSAL: off; yaw (turn_in_air) is a later, separate decision
+    mode_channel: int = 5  # PROPOSAL: FLTMODE_CH default 5 (read-only for the supervisor)
+    kill_channel: int = 6  # PROPOSAL: RC6_OPTION = 31 Motor Emergency Stop (read-only)
+    authority_channel: int = 7  # PROPOSAL: RC7_OPTION = 46 RC Override Enable (read-only)
+    rc_min_channels: int = 7  # PROPOSAL: 4 sticks + mode + kill + authority
+    switch_high_pwm: int = 1800  # PROPOSAL: ArduPilot treats an aux switch above 1800 as high
+    switch_low_pwm: int = 1200  # PROPOSAL: ... and below 1200 as low
+    kill_run_is_low: bool = True  # PROPOSAL: kill switch low = RUN (Motor Emergency Stop high = stop)
+
+    # ------------------------------------------------------------- throttle (AltHold climb rate)
+    throttle_min_pwm: int = 1000  # PROPOSAL: match RC3_MIN after calibration
+    throttle_mid_pwm: int = 1500  # PROPOSAL: stick centre
+    throttle_max_pwm: int = 2000  # PROPOSAL: match RC3_MAX after calibration
+    thr_dz_pwm: int = 100  # PROPOSAL: ArduCopter THR_DZ default 100 (each side of centre)
+    climb_step_pwm: int = 160  # PROPOSAL: centre + 160 = 60 PWM past the deadzone, about 0.3 m/s at PILOT_SPEED_UP 250 cm/s
+    expected_rc_override_time_s: float = 1.0  # PROPOSAL: RC_OVERRIDE_TIME set to 1 s (default 3 s)
+    expected_fs_gcs_timeout_s: float = 2.0  # PROPOSAL: FS_GCS_TIMEOUT set to 2 s (default 5 s)
+
+    # ------------------------------------------------------------- the hop (§5)
+    allowed_heights_m: Tuple[float, ...] = (0.5,)  # PROPOSAL: start with 0.5 m only (§7)
+    max_hold_s: float = 5.0  # PROPOSAL: hold at most 5 s (§7)
+    min_hold_s: float = 0.0  # PROPOSAL: a zero hold is allowed (climb then land)
+    wait_authority_s: float = 20.0  # PROPOSAL: authority off->on within 20 s of the request (§5)
+    arm_settle_s: float = 0.5  # PROPOSAL: send minimum throttle this long before the arm command
+    arm_timeout_s: float = 3.0  # PROPOSAL: armed within 3 s, else disarm and FAULT (§5)
+    climb_timeout_s: float = 10.0  # PROPOSAL: reach the target within 10 s, else LAND (§5)
+    land_timeout_s: float = 40.0  # PROPOSAL: from LAND to disarmed; 0.5 m at 0.35 m/s is ~2 s, so 40 s means something is wrong
+    land_mode_retry_s: float = 0.5  # PROPOSAL: resend "set mode LAND" this often until ArduPilot reports LAND
+    backup_disarm_after_s: float = 2.0  # PROPOSAL: give LAND's own disarm 2 s on the ground before the backup disarm
+    disarm_retry_s: float = 1.0  # PROPOSAL: resend the backup disarm this often after touchdown
+    cooldown_s: float = 120.0  # PROPOSAL: motors and battery cool for 2 min between hops (§5)
+    loop_hz: float = 20.0  # PROPOSAL: supervisor loop rate (§4 says 20-50 Hz)
+
+    # ------------------------------------------------------------- preflight (§6)
+    preflight_heartbeat_max_age_s: float = 1.5  # PROPOSAL: heartbeat younger than 1.5 s: ArduPilot's default is 1 Hz (A28, D-link-1)
+    preflight_telemetry_max_age_s: float = 1.0  # PROPOSAL: attitude/altitude/battery/EKF/RC younger than 1 s
+    battery_cells: int = 6  # fixed: 6S (22.2 V nominal), confirmed by the student (5200 mAh 100C pack)
+    battery_rest_min_v_per_cell: float = 4.0  # PROPOSAL: a resting (disarmed) pack at or above 4.0 V/cell (~80%+ charged) to arm
+    baro_steady_window_s: float = 2.0  # PROPOSAL: on the ground, look at the last 2 s of altitude...
+    baro_steady_max_spread_m: float = 0.3  # PROPOSAL: ... it must stay within 0.3 m peak to peak
+    ground_max_abs_alt_m: float = 0.5  # PROPOSAL: on the ground the relative altitude reads within 0.5 m of zero
+    pupper_report_max_age_s: float = 2.0  # PROPOSAL: Pupper's readiness report must be this fresh to arm
+    require_pupper_report: bool = True  # PROPOSAL: no hop without a fresh "Pupper ready" report
+
+    # ------------------------------------------------------------- in flight (§6)
+    flight_telemetry_max_age_s: float = 0.3  # PROPOSAL: LAND if telemetry is older than 0.3 s (§6)
+    # Link liveness (D-link-1, A28): judged from a fast stream, not the heartbeat.
+    link_alive_max_age_s: float = 0.3  # PROPOSAL: ATTITUDE (asked for at 20 Hz, needs >= 10 Hz) older than 0.3 s = link dead -> LAND
+    flight_heartbeat_max_age_s: float = 2.5  # PROPOSAL: heartbeat (mode, armed) limit in flight: survives 1 Hz with a lost one
+    heartbeat_request_hz: float = 4.0  # PROPOSAL: still ask for 4 Hz (faster mode/armed news if ArduPilot honours it; nothing relies on it)
+    watch_mode_switch: bool = True  # PROPOSAL: the pilot moving the mode switch (RC_CHANNELS, 10 Hz) = PASSIVE at once
+    altitude_margin_m: float = 0.5  # PROPOSAL: LAND above target + 0.5 m (§6)
+    test_ceiling_m: float = 1.5  # PROPOSAL: absolute test ceiling; the tether caps the height here too
+    max_tilt_deg: float = 30.0  # PROPOSAL: LAND above 30 degrees of tilt (§6); ANGLE_MAX should be 15-20
+    max_climb_rate_mps: float = 1.0  # PROPOSAL: "much faster than commanded": the step asks for ~0.3 m/s
+    max_descent_rate_mps: float = 2.0  # PROPOSAL: falling faster than this outside LAND is implausible -> LAND
+    min_plausible_alt_m: float = -0.5  # PROPOSAL: a relative altitude below -0.5 m in flight is implausible
+    alt_source_disagree_m: float = 1.0  # PROPOSAL: two altitude sources more than 1 m apart -> implausible
+    # Battery (DECISIONS D-bat-6..9): 5200 mAh 100C 6S. ~45 A hover is ~9C, so sag is small (~0.2 V/cell);
+    # landing is driven by mAh used, with sustained-sag and floor voltage checks behind it.
+    battery_capacity_mah: float = 5200.0  # fixed: 5200 mAh, confirmed by the student
+    battery_land_used_fraction: float = 0.70  # PROPOSAL: primary rule: LAND once 70% (3640 mAh) is used
+    battery_hop_reserve_mah: float = 200.0  # PROPOSAL: a hop needs ~15 s at ~45 A (~190 mAh); refuse unless it fits under the land mark
+    battery_sag_v_per_cell: float = 3.5  # PROPOSAL: LAND if the loaded voltage stays under 3.5 V/cell (≈3.7 resting, ~10-15% left) ...
+    battery_sag_hold_s: float = 1.0  # PROPOSAL: ... for more than 1 s (a climb's short dip doesn't count)
+    battery_floor_v_per_cell: float = 3.3  # PROPOSAL: hard floor: LAND at once on any reading at or under 3.3 V/cell
+    # mAh and armed time count per pack from new_pack() (a person, on a fresh pack) or from an FC reboot
+    # (its counter drops). The FC may stay powered over USB across a swap (ASSUMPTIONS A29).
+    max_pack_armed_s: float = 180.0  # PROPOSAL: early tests: at most 180 s armed per pack (~5 min of hover available)
+    pack_min_left_s: float = 30.0  # PROPOSAL: refuse a hop with less than 30 s of that pack time left
+    max_loop_period_s: float = 0.15  # PROPOSAL: a supervisor loop gap over 0.15 s (3 periods) is an overrun -> LAND
+    rc_link_max_age_s: float = 0.5  # PROPOSAL: RC_CHANNELS older than 0.5 s means the radio link is in doubt
+
+    # ------------------------------------------------------------- GPS (only an extra check, §11)
+    gps_min_fix_type: int = 3  # PROPOSAL: 3 = 3D fix (GPS_FIX_TYPE_3D_FIX)
+    gps_min_satellites: int = 8  # PROPOSAL: at least 8 satellites to call the GPS healthy
+    gps_max_hdop: float = 2.0  # PROPOSAL: HDOP 2.0 or better (GPS_RAW_INT.eph / 100)
+    gps_drift_radius_m: float = 3.0  # PROPOSAL: LAND if a healthy GPS shows >3 m from the takeoff point
+    gps_max_age_s: float = 1.0  # PROPOSAL: GPS older than 1 s doesn't count as healthy
+
+    # ------------------------------------------------------------- service
+    service_host: str = "127.0.0.1"  # fixed: localhost only, never change
+    service_port: int = 0  # PROPOSAL: 0 picks a free port; the port is written next to the token
+
+    def with_(self, **changes) -> "FlightConfig":
+        """A copy with some fields changed (tests and the demo use this)."""
+        return replace(self, **changes)
+
+    @property
+    def override_channels_allowed(self) -> Tuple[int, ...]:
+        """The only RC channels the link may ever override."""
+        return (self.throttle_channel, self.yaw_channel) if self.allow_yaw_override else (self.throttle_channel,)
+
+    @property
+    def climb_pwm(self) -> int:
+        return self.throttle_mid_pwm + self.climb_step_pwm
+
+    def validate(self) -> None:
+        """Refuse a config that would make the hop unsafe or meaningless."""
+        problems = []
+        if self.service_host not in ("127.0.0.1", "localhost", "::1"):
+            problems.append(f"service_host must be localhost, not {self.service_host!r}")
+        if self.throttle_channel in (self.mode_channel, self.kill_channel, self.authority_channel):
+            problems.append("the throttle channel can't be the mode, kill or authority channel")
+        if self.climb_step_pwm <= self.thr_dz_pwm:
+            problems.append(f"climb_step_pwm {self.climb_step_pwm} must be above thr_dz_pwm {self.thr_dz_pwm} or it won't climb")
+        if self.climb_pwm >= self.throttle_max_pwm:
+            problems.append("climb throttle must stay below full throttle")
+        if any(h + self.altitude_margin_m > self.test_ceiling_m + 1e-9 for h in self.allowed_heights_m):
+            problems.append(f"every allowed height + {self.altitude_margin_m} m margin must be at or under the "
+                            f"test ceiling {self.test_ceiling_m} m")
+        if not (self.battery_floor_v_per_cell < self.battery_sag_v_per_cell < self.battery_rest_min_v_per_cell):
+            problems.append("battery thresholds must be ordered: floor < sag < arm (rest)")
+        if not (0 < self.battery_land_used_fraction <= 0.8):
+            problems.append("battery_land_used_fraction must be in (0, 0.8]: landing on an emptier pack has no margin")
+        if self.battery_capacity_mah * self.battery_land_used_fraction <= self.battery_hop_reserve_mah:
+            problems.append("the battery land mark leaves no room for even one hop")
+        if not (0 < self.link_alive_max_age_s <= 0.5):
+            problems.append("link_alive_max_age_s must be in (0, 0.5] s")
+        if not (1.0 < self.flight_heartbeat_max_age_s <= 3.0):
+            problems.append("flight_heartbeat_max_age_s must be over 1 s (ArduPilot's default 1 Hz) and at most 3 s")
+        if self.max_tilt_deg > 45:
+            problems.append("max_tilt_deg over 45 is not a safety limit")
+        if problems:
+            raise ValueError("; ".join(problems))
+
+
+DEFAULT = FlightConfig()
+DEFAULT.validate()

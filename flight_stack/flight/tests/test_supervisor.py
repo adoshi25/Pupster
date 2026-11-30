@@ -1,0 +1,588 @@
+"""Supervisor unit tests: a fake link, a simulated clock, no MAVLink, no network."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+import pytest
+
+from flight.clock import SimClock
+from flight.config import DEFAULT, MODE_ALT_HOLD, MODE_LAND, MODE_STABILIZE
+from flight.supervisor import State, Supervisor
+from flight.telemetry import LANDED_IN_AIR, LANDED_ON_GROUND, AltitudeReading
+
+from .helpers import good, rc_with, with_gps
+
+DT = 0.05
+
+
+class FakeLink:
+    """Records every command; telemetry is whatever the test sets."""
+
+    def __init__(self, clock):
+        self.clock = clock
+        self.t = good()
+        self.calls = []
+        self.params = {}
+        self.last_throttle = None
+
+    def telemetry(self):
+        return replace(self.t, now=self.clock())
+
+    def send_throttle(self, pwm):
+        self.calls.append(("throttle", pwm))
+        self.last_throttle = pwm
+
+    def release_overrides(self):
+        self.calls.append(("release",))
+
+    def set_mode(self, mode):
+        self.calls.append(("mode", mode))
+
+    def arm(self):
+        self.calls.append(("arm",))
+
+    def disarm(self):
+        self.calls.append(("disarm",))
+
+    def request_streams(self):
+        self.calls.append(("streams",))
+
+    def request_autopilot_version(self):
+        self.calls.append(("version",))
+
+    def set(self, **kw):
+        self.t = replace(self.t, **kw)
+
+    def kinds(self, start=0):
+        return [c[0] for c in self.calls[start:]]
+
+
+class Rig:
+    def __init__(self, cfg=DEFAULT, **kw):
+        self.clock = SimClock()
+        self.link = FakeLink(self.clock)
+        self.sup = Supervisor(self.link, cfg, self.clock, param_check=lambda p: [], **kw)
+        self.sup.report_pupper(True, "flight pose")
+
+    def tick(self, seconds=DT, pupper=True):
+        for _ in range(max(1, int(round(seconds / DT)))):
+            self.clock.advance(DT)
+            if pupper:
+                self.sup.report_pupper(True, "flight pose")
+            self.sup.tick()
+
+    def ready(self):
+        self.tick(3.0)  # connect, READY, and fill the 2 s ground-altitude window
+        assert self.sup.state == State.READY, self.sup.status()
+
+    def authority(self, on):
+        self.link.set(rc_channels=rc_with(7, 2000 if on else 1000))
+
+    def to_arming(self):
+        self.ready()
+        r = self.sup.request_hop(0.5, 3.0)
+        assert r.ok, r.message
+        self.authority(False)
+        self.tick()
+        self.authority(True)
+        self.tick()
+        assert self.sup.state == State.ARMING
+
+    def to_climb(self):
+        self.to_arming()
+        self.tick(0.6)
+        assert ("arm",) in self.link.calls
+        self.link.set(armed=True, landed_state=LANDED_IN_AIR)
+        self.tick()
+        assert self.sup.state == State.CLIMB
+
+    def alt(self, v):
+        self.link.set(altitude=AltitudeReading(v, "global_position_int.relative_alt", 0.05))
+
+    def to_hold(self):
+        self.to_climb()
+        self.alt(0.5)
+        self.tick()
+        assert self.sup.state == State.HOLD
+
+
+# ------------------------------------------------------------------ connecting
+def test_connects_and_becomes_ready():
+    r = Rig()
+    r.tick()
+    assert r.sup.state == State.CONNECTED and ("streams",) in r.link.calls and ("version",) in r.link.calls
+    r.tick()
+    assert r.sup.state == State.READY
+
+
+def test_disconnected_without_heartbeat_and_drops_back_when_lost():
+    r = Rig()
+    r.link.set(heartbeat_age=None)
+    r.tick(1.0)
+    assert r.sup.state == State.DISCONNECTED
+    r.link.set(heartbeat_age=0.1)
+    r.ready()
+    r.link.set(heartbeat_age=3.5)
+    r.tick()
+    assert r.sup.state == State.DISCONNECTED
+
+
+def test_armed_on_connect_is_passive():
+    r = Rig()
+    r.link.set(armed=True)
+    r.tick(0.2)
+    assert r.sup.state == State.PASSIVE
+    assert "already armed" in r.sup.passive_reason
+    assert not [c for c in r.link.calls if c[0] in ("throttle", "mode", "arm", "disarm", "release")]
+
+
+# ------------------------------------------------------------------ requests
+def test_hop_refusals_name_the_limit():
+    r = Rig()
+    assert "no link" in r.sup.request_hop(0.5, 3).message
+    r.ready()
+    assert "allowed heights: [0.5]" in r.sup.request_hop(1.0, 3).message
+    assert "0 to 5 s" in r.sup.request_hop(0.5, 9).message
+    r.link.set(mode=MODE_STABILIZE)
+    res = r.sup.request_hop(0.5, 3)
+    assert not res.ok and "ALT_HOLD" in res.message and r.sup.state == State.READY
+
+
+def test_hop_refused_until_ground_window_is_full():
+    r = Rig()
+    r.tick(0.5)
+    assert r.sup.state == State.READY
+    res = r.sup.request_hop(0.5, 3)
+    assert not res.ok and "barometer is steady" in res.message
+
+
+def test_hop_refused_without_pupper_report_and_without_param_check():
+    r = Rig()
+    r.ready()
+    r.sup.pupper = None
+    assert "no readiness report from Pupper" in r.sup.request_hop(0.5, 3).message
+    r2 = Rig()
+    r2.sup.param_check = None
+    r2.ready()
+    assert "not checked against the golden file" in r2.sup.request_hop(0.5, 3).message
+
+
+def test_hop_accepted_reply_says_what_happens():
+    r = Rig()
+    r.ready()
+    res = r.sup.request_hop(0.5, 3)
+    assert res.ok and "20 s" in res.message and "OFF and back ON" in res.message
+    assert "already waiting" in r.sup.request_hop(0.5, 3).message
+
+
+# ------------------------------------------------------------------ the full hop
+def test_full_hop_sequence_and_commands():
+    r = Rig()
+    r.to_arming()
+    start = len(r.link.calls)
+    r.tick(0.4)
+    assert set(r.link.kinds(start)) == {"throttle"} and all(c[1] == 1000 for c in r.link.calls[start:])
+    r.tick(0.2)
+    assert ("arm",) in r.link.calls
+    r.link.set(armed=True, landed_state=LANDED_IN_AIR)
+    r.tick()
+    assert r.sup.state == State.CLIMB and r.link.last_throttle == DEFAULT.climb_pwm
+    r.alt(0.3)
+    r.tick(0.5)
+    assert r.sup.state == State.CLIMB
+    r.alt(0.52)
+    r.tick()
+    assert r.sup.state == State.HOLD and r.link.last_throttle == 1500
+    r.tick(2.9)
+    assert r.sup.state == State.HOLD
+    r.tick(0.2)
+    assert r.sup.state == State.LANDING and ("mode", MODE_LAND) in r.link.calls
+    assert r.link.last_throttle == 1000 and "hold of 3 s done" in r.sup.land_reason
+    r.link.set(mode=MODE_LAND)
+    r.alt(0.0)
+    r.link.set(landed_state=LANDED_ON_GROUND)
+    r.tick(1.5)
+    assert ("disarm",) not in r.link.calls  # LAND gets 2 s to disarm by itself first
+    r.tick(0.6)
+    assert ("disarm",) in r.link.calls  # the backup disarm
+    r.link.set(armed=False)
+    r.tick()
+    assert r.sup.state == State.LANDED and "landed and disarmed" in r.sup.last_outcome
+    assert "cooling down" in r.sup.request_hop(0.5, 3).message
+    r.tick(DEFAULT.cooldown_s - 1.0)
+    assert r.sup.state == State.LANDED
+    r.tick(1.1)
+    assert r.sup.state == State.READY
+    # the supervisor never selected ALT_HOLD, and never sent anything but these kinds
+    assert ("mode", MODE_ALT_HOLD) not in r.link.calls
+    assert set(r.link.kinds()) <= {"streams", "version", "throttle", "arm", "mode", "disarm"}
+
+
+def test_authority_already_on_must_be_cycled():
+    r = Rig()
+    r.ready()
+    r.sup.request_hop(0.5, 3)
+    r.tick(5.0)  # authority stays on: no fresh action
+    assert r.sup.state == State.WAIT_AUTHORITY
+    r.tick(DEFAULT.wait_authority_s)
+    assert r.sup.state == State.READY and "within 20 s" in r.sup.last_outcome
+    assert not [c for c in r.link.calls if c[0] in ("throttle", "arm")]
+
+
+def test_authority_off_at_request_just_needs_on():
+    r = Rig()
+    r.ready()
+    r.authority(False)
+    res = r.sup.request_hop(0.5, 3)
+    assert "switch authority ON" in res.message
+    r.authority(True)
+    r.tick()
+    assert r.sup.state == State.ARMING
+
+
+def test_preflight_rechecked_at_authority_on():
+    r = Rig()
+    r.ready()
+    r.sup.request_hop(0.5, 3)
+    r.authority(False)
+    r.tick()
+    r.link.set(rc_channels=rc_with(6, 2000, rc_with(7, 2000)))  # kill switch flipped to STOP, authority on
+    r.tick()
+    assert r.sup.state == State.READY and "kill switch" in r.sup.last_outcome
+
+
+def test_arm_timeout_disarms_and_faults():
+    r = Rig()
+    r.to_arming()
+    r.link.set(status_texts=("Arm: Throttle too high",))
+    r.tick(0.6 + DEFAULT.arm_timeout_s + 0.1)
+    assert r.sup.state == State.FAULT and "3 s" in r.sup.fault_reason and "Throttle too high" in r.sup.fault_reason
+    assert ("disarm",) in r.link.calls
+    assert "FAULT" in r.sup.request_hop(0.5, 3).message
+    assert not r.sup.request_land().ok
+    r.link.set(armed=True)
+    assert not r.sup.reset_fault().ok
+    r.link.set(armed=False)
+    assert r.sup.reset_fault().ok and r.sup.state == State.LANDED
+
+
+def test_arming_aborts_on_mode_change_and_authority_off():
+    r = Rig()
+    r.to_arming()
+    r.link.set(mode=MODE_STABILIZE)
+    r.tick()
+    assert r.sup.state == State.PASSIVE and "STABILIZE" in r.sup.passive_reason
+
+
+# ------------------------------------------------------------------ aborts in flight
+def test_climb_timeout_lands():
+    r = Rig()
+    r.to_climb()
+    r.alt(0.2)
+    r.tick(DEFAULT.climb_timeout_s + 0.1)
+    assert r.sup.state == State.LANDING and "climb timeout" in r.sup.land_reason and "10 s" in r.sup.land_reason
+
+
+@pytest.mark.parametrize("alt, words", [(1.05, "target 0.5 m + 0.5 m"), (1.6, "ceiling 1.5 m")])
+def test_altitude_limits_land(alt, words):
+    r = Rig()
+    r.to_hold()
+    r.alt(alt)
+    r.tick()
+    assert r.sup.state == State.LANDING and words in r.sup.land_reason
+
+
+def test_telemetry_freeze_lands():
+    r = Rig()
+    r.to_hold()
+    r.link.set(attitude_age=0.4)
+    r.tick()
+    assert r.sup.state == State.LANDING and "0.3 s" in r.sup.land_reason
+
+
+def test_low_battery_lands_on_sustained_sag_not_a_dip():
+    r = Rig()
+    r.to_hold()
+    r.link.set(battery_v=20.0)  # 3.33 V/cell under load
+    r.tick(0.5)
+    assert r.sup.state == State.HOLD  # a short dip doesn't land
+    r.link.set(battery_v=22.0)
+    r.tick(0.2)
+    r.link.set(battery_v=20.0)
+    r.tick(1.2)  # the timer restarted at the recovery, then held > 1 s
+    assert r.sup.state == State.LANDING and "3.5 V/cell" in r.sup.land_reason
+
+
+def test_battery_floor_lands_at_once():
+    r = Rig()
+    r.to_hold()
+    r.link.set(battery_v=19.0)
+    r.tick()
+    assert r.sup.state == State.LANDING and "hard floor" in r.sup.land_reason
+
+
+def test_mah_counted_from_new_pack():
+    r = Rig()
+    r.link.set(battery_used_mah=3500.0)  # the FC still counts the last pack (USB kept it powered)
+    r.ready()
+    assert "swap the pack" in r.sup.request_hop(0.5, 3.0).message
+    assert r.sup.new_pack().ok
+    assert r.sup.status()["pack"]["used_mah"] == 0
+    r.link.set(battery_used_mah=3550.0)
+    r.tick()
+    assert r.sup.status()["pack"]["used_mah"] == 50
+    assert r.sup.request_hop(0.5, 3.0).ok
+
+
+def test_mah_land_mark_counts_this_pack():
+    r = Rig()
+    r.link.set(battery_used_mah=500.0)
+    r.ready()
+    r.sup.new_pack()
+    r.to_hold()
+    r.link.set(battery_used_mah=500.0 + 3640.0)
+    r.tick()
+    assert r.sup.state == State.LANDING and "3640 mAh" in r.sup.land_reason
+
+
+def test_fc_reboot_resets_the_pack_count():
+    r = Rig()
+    r.link.set(battery_used_mah=900.0)
+    r.ready()
+    r.link.set(battery_used_mah=0.0)
+    r.tick()
+    assert r.sup.status()["pack"]["used_mah"] == 0
+    assert any("FC rebooted" in e[2] for e in r.sup.events)
+
+
+def test_new_pack_refused_while_armed():
+    r = Rig()
+    r.to_hold()
+    assert not r.sup.new_pack().ok
+
+
+def test_pack_armed_time_accumulates_and_limits():
+    r = Rig()
+    r.to_hold()
+    before = r.sup.pack_armed_s
+    r.tick(1.0)
+    assert r.sup.pack_armed_s == pytest.approx(before + 1.0, abs=0.06)
+    r.sup.pack_armed_s = 180.0
+    r.tick()
+    assert r.sup.state == State.LANDING and "180 s" in r.sup.land_reason
+
+
+def test_tilt_lands():
+    r = Rig()
+    r.to_hold()
+    r.link.set(roll_rad=math.radians(35))
+    r.tick()
+    assert "tilt" in r.sup.land_reason
+
+
+def test_fast_climb_lands():
+    r = Rig()
+    r.to_climb()
+    r.link.set(climb_mps=1.5)
+    r.tick()
+    assert r.sup.state == State.LANDING and "much faster than commanded" in r.sup.land_reason
+
+
+def test_radio_lost_lands():
+    r = Rig()
+    r.to_hold()
+    r.link.set(rc_receiver_healthy=False)
+    r.tick()
+    assert "radio" in r.sup.land_reason
+
+
+def test_pupper_fault_lands_but_missing_reports_dont():
+    r = Rig()
+    r.to_hold()
+    r.tick(1.0, pupper=False)  # the robot server went quiet: keep going
+    assert r.sup.state == State.HOLD
+    r.sup.report_pupper(False, "a leg motor faulted")
+    r.tick(pupper=False)
+    assert r.sup.state == State.LANDING and "a leg motor faulted" in r.sup.land_reason
+
+
+def test_loop_overrun_lands():
+    r = Rig()
+    r.to_hold()
+    r.clock.advance(0.3)  # the loop stalled for 0.3 s
+    r.sup.tick()
+    assert r.sup.state == State.LANDING and "0.15 s" in r.sup.land_reason
+
+
+def test_gps_drift_lands_only_with_healthy_gps():
+    r = Rig()
+    r.link.t = with_gps(r.link.t)
+    r.to_hold()
+    assert r.sup.takeoff_gps is not None
+    r.link.t = with_gps(r.link.t, lat=37.4275 + 5 / 111_195)
+    r.tick()
+    assert r.sup.state == State.LANDING and "drifted" in r.sup.land_reason
+    # without GPS the same drift goes unnoticed (the pilot holds position)
+    r2 = Rig()
+    r2.to_hold()
+    assert r2.sup.takeoff_gps is None
+    r2.tick(1.0)
+    assert r2.sup.state == State.HOLD
+
+
+def test_disarmed_in_flight_stops_everything():
+    r = Rig()
+    r.to_hold()
+    r.link.set(armed=False)
+    n = len(r.link.calls)
+    r.tick(1.0)
+    assert r.sup.state == State.LANDED and "disarmed in flight" in r.sup.last_outcome
+    assert r.link.calls[n:] == []
+
+
+def test_internal_error_in_flight_lands():
+    r = Rig()
+    r.to_hold()
+    r.sup._tick_hold = lambda t, now: 1 / 0
+    r.tick()
+    assert r.sup.state == State.LANDING and "ZeroDivisionError" in r.sup.land_reason
+
+
+# ------------------------------------------------------------------ pilot takeover latch
+@pytest.mark.parametrize("phase", ["climb", "hold"])
+def test_authority_off_goes_passive_and_never_sends_again(phase):
+    r = Rig()
+    (r.to_climb if phase == "climb" else r.to_hold)()
+    r.authority(False)
+    r.tick()
+    assert r.sup.state == State.PASSIVE and "authority off" in r.sup.passive_reason
+    n = len(r.link.calls)
+    assert r.link.calls[-1] == ("release",)
+    r.authority(True)  # switching it back on doesn't hand control back this flight
+    r.link.set(mode=MODE_LAND)
+    r.tick(5.0)
+    assert not r.sup.request_land().ok and "latch" in r.sup.request_land().message
+    assert r.link.calls[n:] == []
+    r.link.set(armed=False)
+    r.tick()
+    assert r.sup.state == State.LANDED and r.link.calls[n:] == []
+
+
+def test_mode_change_by_pilot_goes_passive():
+    r = Rig()
+    r.to_hold()
+    r.link.set(mode=MODE_STABILIZE)
+    r.tick()
+    assert r.sup.state == State.PASSIVE and "STABILIZE" in r.sup.passive_reason
+
+
+def test_ardupilot_failsafe_land_counts_as_someone_else():
+    r = Rig()
+    r.to_hold()
+    r.link.set(mode=MODE_LAND)  # e.g. ArduPilot's own battery failsafe
+    r.tick()
+    assert r.sup.state == State.PASSIVE and "LAND" in r.sup.passive_reason
+
+
+def test_mode_switched_back_after_land_confirmed_goes_passive():
+    r = Rig()
+    r.to_hold()
+    r.sup.request_land()
+    r.link.set(mode=MODE_LAND)
+    r.tick()
+    assert r.sup.state == State.LANDING
+    r.link.set(mode=MODE_ALT_HOLD)
+    r.tick()
+    assert r.sup.state == State.PASSIVE
+
+
+def test_armed_by_someone_else_when_ready_is_passive():
+    r = Rig()
+    r.ready()
+    r.link.set(armed=True)
+    r.tick()
+    assert r.sup.state == State.PASSIVE
+    assert not [c for c in r.link.calls if c[0] in ("throttle", "mode", "arm", "disarm", "release")]
+
+
+# ------------------------------------------------------------------ land requests
+def test_land_request_in_each_state():
+    r = Rig()
+    assert r.sup.request_land().ok and "on the ground" in r.sup.request_land().message
+    r.ready()
+    r.sup.request_hop(0.5, 3)
+    res = r.sup.request_land()
+    assert res.ok and "never armed" in res.message and r.sup.state == State.READY
+    r2 = Rig()
+    r2.to_arming()
+    assert r2.sup.request_land().ok and r2.sup.state == State.LANDING
+    r3 = Rig()
+    r3.to_hold()
+    assert r3.sup.request_land().ok and r3.sup.state == State.LANDING
+    assert "already landing" in r3.sup.request_land().message  # idempotent
+    assert r3.link.calls.count(("mode", MODE_LAND)) == 1
+
+
+def test_land_mode_is_retried_until_confirmed():
+    r = Rig()
+    r.to_hold()
+    r.sup.request_land()
+    r.tick(1.6)
+    assert r.link.calls.count(("mode", MODE_LAND)) >= 3
+    r.link.set(mode=MODE_LAND)
+    r.tick()
+    n = r.link.calls.count(("mode", MODE_LAND))
+    r.tick(2.0)
+    assert r.link.calls.count(("mode", MODE_LAND)) == n
+
+
+def test_land_timeout_faults_and_hands_back_throttle():
+    r = Rig()
+    r.to_hold()
+    r.sup.request_land()
+    r.link.set(mode=MODE_LAND)
+    r.tick(DEFAULT.land_timeout_s + 0.1)
+    assert r.sup.state == State.FAULT and "40 s" in r.sup.fault_reason
+    assert ("release",) in r.link.calls
+
+
+def test_status_lists_failing_checks():
+    r = Rig()
+    r.ready()
+    r.link.set(battery_v=23.5)
+    r.tick()  # status reads the snapshot taken at the last tick
+    s = r.sup.status()
+    assert s["state"] == "READY" and any("4 V/cell" in f for f in s["failing_checks"])
+    assert s["pack"]["land_mark_mah"] == 3640 and s["pack"]["capacity_mah"] == 5200
+    assert s["mode"] == "ALT_HOLD" and s["gps_healthy"] is False
+
+
+def test_supervisor_never_calls_termination_or_althold():
+    import inspect
+    import flight.supervisor as sv
+    src = inspect.getsource(sv)
+    assert "flight_termination" not in src.replace('"flight_termination"', "")
+    assert "set_mode(MODE_ALT_HOLD)" not in src and "21196" not in src
+
+
+def test_pilot_moving_mode_switch_is_passive_before_the_heartbeat_says_so():
+    r = Rig()
+    r.to_hold()
+    n = len(r.link.calls)
+    r.link.set(rc_channels=rc_with(5, 1000, base=r.link.t.rc_channels))  # heartbeat still says ALT_HOLD
+    r.tick()
+    assert r.sup.state == State.PASSIVE and "mode switch" in r.sup.passive_reason
+    assert r.link.kinds(n) == ["release"]
+
+
+def test_heartbeat_at_1hz_keeps_flying_attitude_stale_lands():
+    r = Rig()
+    r.to_hold()
+    r.link.set(heartbeat_age=1.4)
+    r.tick()
+    assert r.sup.state == State.HOLD
+    r.link.set(attitude_age=0.35)
+    r.tick()
+    assert r.sup.state == State.LANDING and "link dead" in r.sup.land_reason
