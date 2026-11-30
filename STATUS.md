@@ -141,3 +141,8 @@ The student decided the read-only steps can go ahead with props on, because the 
 - ArduPilot 4.7.3, board 1417. Sensors found: gyro, accel, compass, baro, gps. RC receiver not found (it is fed from the battery, so expected with USB only).
 - GPS detected on the GPS socket (UART5 / SERIAL5): fix type 1 (no fix), 0 satellites. Indoors, so no fix is expected. Needs a sky view to confirm it gets a 3D fix.
 - 4 whitelisted read requests sent, nothing written. Port closed afterwards.
+
+### Drone battery position and specs (2026-11-29, from the student)
+- The pack now lies flat under Pupper's belly, held by 3M VHB tape. It runs from where the head starts to where the back curves. When Pupper sits, the pack touches the table. XT90 at the rear, near the ground.
+- Ovonic 6S 5200 mAh, 100C (150C burst), 140 × 55 × 43 mm, 732 g, XT90/AS150.
+- Open items (see HANDOFF.md section 7, step 1): a standing flight pose with more than 43 mm under the belly; leg relax would crush the pack; total flying weight still needed.
