@@ -72,7 +72,7 @@ Each command prints its checklist before opening the port:
 | `flight/hw/param_dump.py` | read-only parameter dump (PARAM_REQUEST_LIST/READ only) |
 | `flight/hw/rc_listen.py` | read-only RC channel listener for mapping the transmitter switches |
 | `flight/hw/serial_transport.py` | USB serial transport; refuses without an explicit hardware mode, prints the checklist |
-| `integration/` | patches against the course repo, for TA review |
+| `integration/` | patches against the course repo, for TA review (order in integration/README.md) |
 | `RESULTS.md` | end-to-end results table |
 
 ## Safety properties the code enforces (and tests check)
