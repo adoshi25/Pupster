@@ -40,3 +40,31 @@ Sources: ardupilot.org/copter/docs, mavlink.io, github.com/ArduPilot/ardupilot (
 | A28 | ArduPilot sends HEARTBEAT at 1 Hz by default. The link asks for 4 Hz with MAV_CMD_SET_MESSAGE_INTERVAL (msg 0), and the in-flight heartbeat limit is 0.6 s. **If ArduPilot ignores that request, the supervisor lands on every hop (fail-safe), and the bench test will show it.** Then choose: a higher limit (student decision) or another way to get mode/armed faster | **not checked: verify in SITL** | n/a |
 | A29 | (night 2) The flight controller is powered over USB from the Pi as well as from the pack, so it may stay on through a pack swap, and its consumed-mAh counter then keeps counting the old pack. The supervisor counts per pack from `new_pack()` or an FC reboot; BATT_ARM_MAH/LOW_MAH would trip early (safe direction). Procedure: reboot the FC (unplug USB) on every swap | **not checked: verify on the bench** | n/a |
 | A30 | (night 2) Battery failsafe: voltage failsafes need BATT_LOW_TIMER seconds below the threshold; capacity failsafes (remaining < BATT_LOW_MAH/CRT_MAH) are immediate; BATT_FS_VOLTSRC=1 judges voltage on V + I·R (ArduPilot's own R estimate); arming refused below BATT_ARM_VOLT (raw) or BATT_ARM_MAH remaining, or with a battery failsafe active | **read in Copter-4.7.3 source; verify in SITL** | AP_BattMonitor_Backend.cpp, AP_BattMonitor_Params.cpp |
+
+## SITL review (night 2, N9): ArduCopter Copter-4.7.3 SITL, `flight_stack/RESULTS_SITL.md`
+
+Evidence is a scenario in `flight_stack/flight/sitl/scenarios.py` (results table and measurements in RESULTS_SITL.md), the SITL parameter dump `flight_stack/flight/sitl/sitl_defaults_4.7.3.parm`, or a 4.7.3 source file.
+
+| # | Verdict | Evidence |
+|---|---|---|
+| A1 | confirmed | modes 0/2/9 seen in HEARTBEAT.custom_mode in every run |
+| A2 | confirmed | full_hop: ArduPilot took ch3 overrides, other channels stayed with the pilot (Sniffer: only ch3 ever set) |
+| A3 | not tested (supervisor always sends as sysid 255 = MAV_GCS_SYSID) | |
+| A4 | confirmed | supervisor_killed: pilot's throttle back 1.03-1.06 s after the last override (RC_OVERRIDE_TIME 1) |
+| A5, A27 | confirmed | authority_off: pilot's throttle back 0.13-0.16 s after the switch went low |
+| A6 | partly: "RC6: MotorEStop LOW" at boot; e-stop not exercised in flight | |
+| A7 | REFUTED as written | FS_OPTIONS defaults to 16 in 4.7.3 ("continue if in pilot controlled modes on GCS failsafe"): the GCS failsafe did NOT land in AltHold ("GCS Failsafe - Continuing Pilot Control"). Fixed: FS_OPTIONS 0 in safety_params.yaml; fake models it. With 0: LAND 2.05-2.29 s after the supervisor died |
+| A8, A9 | confirmed for 4.7.3 | SITL dump has MAV_GCS_SYSID, PILOT_SPD_UP, LAND_SPD_MS, ATC_ANGLE_MAX, ARMING_SKIPCHK and none of the old names. The supervisor only asked for the old names: fixed (`request_names`) |
+| A10 | confirmed, with a catch | climb at 1660 µs ~0.37 m/s, BUT AC_Avoid caps climbs at FENCE_ALT_MAX - FENCE_MARGIN; default margin 2 with a 2 m fence = no climb at all. Fixed: FENCE_MARGIN 1.0 |
+| A11 | confirmed | arming in AltHold worked with the supervisor's minimum-throttle override; also new: arming right after boot fails "Accels inconsistent" until ArduPilot's pre-arm passes (preflight now checks SYS_STATUS PREARM_CHECK) |
+| A12 | partly | every LAND ended disarmed with throttle at minimum (supervisor override, or the scripted pilot lowering the stick on touchdown). LAND with the stick centred and no override was not tested: still open |
+| A13 | confirmed | relative_alt tracked SIM_STATE true height within ~0.1 m with GPS off and on |
+| A20 | partly | arming with FENCE_ENABLE 1 and no GPS worked, and the hop ran; a no-GPS fence breach was not provoked |
+| A23, A24 | not tested | |
+| A25 | REFUTED (the unsafe way), source-confirmed | radio_loss failed both GPS settings: with MAVLink overrides streaming, ArduPilot's radio failsafe never fired, and the supervisor didn't notice either. RC_Channels::read_input() treats new overrides as fresh input (has_new_overrides), so the RC_FS_TIMEOUT timer never runs out; RC_CHANNELS keeps coming with frozen values. OPEN SAFETY ITEM: see HANDOFF.md |
+| A26 | confirmed: RC_CHANNELS shows the OVERRIDDEN value | trace during CLIMB: rc3 1660 (override) while the pilot's stick was 1500 |
+| A28 | confirmed: 4 Hz honoured | full_hop: supervisor link heartbeat period 0.247 s |
+| A30 | partly | low_battery: supervisor landed on 3.45 V/cell for 1 s before ArduPilot's 5 s voltage timer |
+| others (A14-A19, A21, A22, A29) | unchanged: source/spec checks, not exercised by SITL | |
+
+Not reproduced in SITL (scenario injection, not supervisor, needs work): barometer disable (SIM_BARO_DISABLE on both baros didn't make EKF or SYS_STATUS report unhealthy within 5 s, so the supervisor never saw a fault), and uncorrected wind (4 m/s SIM wind drifted the 3 kg model only 0.3 m during a hop, so the 3 m GPS drift check never had anything to catch).
