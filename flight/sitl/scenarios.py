@@ -86,10 +86,23 @@ def watch_heartbeats(r: SitlRun) -> None:
     r.observers.append(obs)
 
 
+def watch_altitude_consistency(r: SitlRun) -> None:
+    """Largest gap between the climb rate's integral and the altitude change in a healthy flight (D-baro-1 margin)."""
+    from .. import envelope as E
+    r._alt_gap = 0.0
+
+    def obs(s):
+        got = E.altitude_vs_climb(list(s.supervisor._vertical), s.cfg.alt_consistency_window_s)
+        if got is not None:
+            s._alt_gap = max(s._alt_gap, abs(got[0] - got[1]))
+    r.observers.append(obs)
+
+
 # ============================================================ scenarios
 def full_hop(gps: bool, inst: int) -> Outcome:
     with SitlRun(gps, instance=inst) as r:
         watch_heartbeats(r)
+        watch_altitude_consistency(r)
         start(r)
         hop_and_hand_over(r)
         r.run_to_state(State.HOLD, 30)
@@ -104,7 +117,8 @@ def full_hop(gps: bool, inst: int) -> Outcome:
             "held about 3 s": 2.9 <= held <= 3.4,
             "supervisor LANDED": s.state == State.LANDED and "landed and disarmed" in s.last_outcome,
         }, f"peak {r.vehicle.max_z:.2f} m, held {held:.1f} s, {s.last_outcome}",
-            heartbeat_period_s=hb_period(r), rc3_seen_during_override=rc3_in_hold)
+            heartbeat_period_s=hb_period(r), rc3_seen_during_override=rc3_in_hold,
+            max_alt_vs_climb_gap_m=round(r._alt_gap, 3))
 
 
 def supervisor_killed(gps: bool, inst: int) -> Outcome:
@@ -275,17 +289,35 @@ def baro_bad(gps: bool, inst: int) -> Outcome:
         start(r)
         hop_and_hand_over(r)
         in_hold(r)
+        t0 = r.clock()
         r.set_sim("SIM_BARO_DISABLE", 1)
         r.set_sim("SIM_BAR2_DISABLE", 1)
         r.run_to_state(State.LANDING, 5.0)
+        reacted = r.clock() - t0
         reason = r.supervisor.land_reason or ""
-        r.run(2.0)
-        r.set_sim("SIM_BARO_DISABLE", 0)
-        r.set_sim("SIM_BAR2_DISABLE", 0)
+        r.settle(60)  # the barometers stay dead: LAND has to work without them
+        return finish("Barometer dies", r, {
+            "LANDING on barometer health within 1 s": "barometer" in reason and reacted <= 1.0,
+        }, f"LANDING after {reacted:.2f} s: {reason}", baro_dead_to_landing_s=round(reacted, 2))
+
+
+def baro_frozen(gps: bool, inst: int) -> Outcome:
+    """D-baro-1: SIM_BARO_FREEZE in the climb. Before the check, the estimate stayed at 0 and SITL climbed past 7 m."""
+    with SitlRun(gps, instance=inst) as r:
+        start(r)
+        hop_and_hand_over(r)
+        r.run_to_state(State.CLIMB, 30)
+        r.set_sim("SIM_BARO_FREEZE", 1)
+        r.set_sim("SIM_BAR2_FREEZE", 1)
+        r.run_to_state(State.LANDING, 12.0)
+        reason = r.supervisor.land_reason or ""
+        at_detect = r.vehicle.z
         r.settle(60)
-        return finish("Barometer / EKF goes bad", r, {
-            "LANDING on EKF or barometer health": "EKF" in reason or "baro" in reason.lower(),
-        }, f"LANDING: {reason}")
+        return finish("Barometer freezes during the climb", r, {
+            "LANDING on altitude vs vertical speed": "disagrees with the vertical speed" in reason,
+            "true height stayed under 1.0 m": r.vehicle.max_z < 1.0,
+        }, f"LANDING at true {at_detect:.2f} m: {reason} (true peak {r.vehicle.max_z:.2f} m)",
+            true_height_at_detection_m=round(at_detect, 2))
 
 
 def robot_server_crash(gps: bool, inst: int) -> Outcome:
@@ -301,8 +333,10 @@ def robot_server_crash(gps: bool, inst: int) -> Outcome:
 
 
 def wind_pilot_corrects(gps: bool, inst: int) -> Outcome:
+    """SIM_WIND_T 1: the same wind at every height. The default (0) scales it by sqrt(height / 60 m), so at
+    0.5 m a "4 m/s" wind was really about 0.37 m/s and nothing drifted (found 2026-11-30)."""
     with SitlRun(gps, instance=inst, pilot=ScriptedPilot(authority=False, correct_drift=True),
-                 extra_params={"SIM_WIND_SPD": 1.1, "SIM_WIND_DIR": 270}) as r:
+                 extra_params={"SIM_WIND_SPD": 1.1, "SIM_WIND_DIR": 270, "SIM_WIND_T": 1}) as r:
         start(r)
         hop_and_hand_over(r)
         max_d = 0.0
@@ -319,7 +353,7 @@ def wind_pilot_corrects(gps: bool, inst: int) -> Outcome:
 
 def wind_drift_uncorrected(gps: bool, inst: int) -> Outcome:
     with SitlRun(gps, instance=inst, pilot=ScriptedPilot(authority=False, correct_drift=False),
-                 extra_params={"SIM_WIND_SPD": 4.0, "SIM_WIND_DIR": 270}) as r:
+                 extra_params={"SIM_WIND_SPD": 4.0, "SIM_WIND_DIR": 270, "SIM_WIND_T": 1}) as r:
         start(r)
         hop_and_hand_over(r)
         r.run(40, until=lambda s: s.supervisor.state in (State.LANDING, State.LANDED))
@@ -338,7 +372,7 @@ def wind_drift_uncorrected(gps: bool, inst: int) -> Outcome:
 
 SCENARIOS: List[Callable[[bool, int], Outcome]] = [
     full_hop, supervisor_killed, telemetry_freeze, authority_off, mode_changed, low_battery, climb_timeout,
-    altitude_ceiling, radio_loss, baro_bad, robot_server_crash, wind_pilot_corrects, wind_drift_uncorrected,
+    altitude_ceiling, radio_loss, baro_bad, baro_frozen, robot_server_crash, wind_pilot_corrects, wind_drift_uncorrected,
 ]
 
 

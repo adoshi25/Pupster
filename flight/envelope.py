@@ -291,6 +291,40 @@ def check_altitude_plausible(t: Telemetry, cfg: FlightConfig) -> Reason:
     return None
 
 
+def check_baro_flight(t: Telemetry) -> Reason:
+    """D-baro-1 (SITL): ArduPilot marks a dead barometer unhealthy within 0.1 s, but its EKF kept the vertical
+    flags for 5 s while the drone climbed. Land on ArduPilot's own health bit at once."""
+    if t.baro_healthy is False:
+        return "barometer reports unhealthy in flight (ArduPilot SYS_STATUS): altitude can't be trusted"
+    return None
+
+
+def altitude_vs_climb(samples: Sequence[tuple], window_s: float) -> Optional[tuple]:
+    """(integral of the climb rate, change in altitude) over the last window_s of (t, altitude_m, climb_mps)
+    samples, or None if the samples don't cover the window yet."""
+    if len(samples) < 2:
+        return None
+    t_end = samples[-1][0]
+    window = [s for s in samples if s[0] >= t_end - window_s - 1e-9]
+    if len(window) < 2 or window[0][0] > t_end - 0.9 * window_s:
+        return None
+    integral = sum((b[0] - a[0]) * (a[2] + b[2]) / 2.0 for a, b in zip(window, window[1:]))
+    return integral, window[-1][1] - window[0][1]
+
+
+def check_altitude_consistent(samples: Sequence[tuple], cfg: FlightConfig) -> Reason:
+    """The altitude estimate must move the way the vertical speed says (a stuck barometer or EKF height doesn't)."""
+    got = altitude_vs_climb(samples, cfg.alt_consistency_window_s)
+    if got is None:
+        return None
+    by_speed, by_alt = got
+    if abs(by_speed - by_alt) > cfg.alt_consistency_max_m:
+        return (f"altitude estimate disagrees with the vertical speed: the climb rate says {by_speed:+.2f} m over "
+                f"{cfg.alt_consistency_window_s:g} s, the altitude moved {by_alt:+.2f} m (limit "
+                f"{cfg.alt_consistency_max_m:g} m apart; stuck barometer?). Pilot: if it keeps climbing, take over")
+    return None
+
+
 def check_tilt(t: Telemetry, cfg: FlightConfig) -> Reason:
     tilt = t.tilt_deg
     if tilt is None:
@@ -382,7 +416,7 @@ def check_rc_flight(t: Telemetry, cfg: FlightConfig) -> Reason:
 
 def inflight_reasons(t: Telemetry, cfg: FlightConfig, *, target_m: float, takeoff_gps: Optional[tuple],
                      pupper: Optional[PupperReport], loop_period_s: Optional[float],
-                     pack: Optional[PackState] = None) -> List[str]:
+                     pack: Optional[PackState] = None, vertical: Sequence[tuple] = ()) -> List[str]:
     """Every in-flight reason to LAND, in priority order. Empty list = keep going."""
     stale = check_link_alive(t, cfg) or check_telemetry_fresh(t, cfg.flight_telemetry_max_age_s,
                                                              cfg.flight_heartbeat_max_age_s)
@@ -390,7 +424,9 @@ def inflight_reasons(t: Telemetry, cfg: FlightConfig, *, target_m: float, takeof
         return [stale]  # nothing else can be trusted
     checks: Iterable[Reason] = (
         check_ekf(t, cfg, cfg.flight_telemetry_max_age_s),
+        check_baro_flight(t),
         check_altitude_plausible(t, cfg),
+        check_altitude_consistent(vertical, cfg),
         check_altitude_limits(t.altitude.value_m, target_m, cfg) if t.altitude else None,
         check_tilt(t, cfg),
         check_vertical_speed(t.climb_mps, cfg),

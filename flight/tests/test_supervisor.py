@@ -622,3 +622,40 @@ def test_lost_param_replies_are_asked_for_again_then_give_up():
     assert asked[0] == ["FS_GCS_ENABLE", "NOT_ON_THIS_FIRMWARE"]
     assert all(a == ["NOT_ON_THIS_FIRMWARE"] for a in asked[1:])  # only what's missing
     assert len(asked) == 1 + Supervisor.PARAM_RETRIES  # bounded
+
+
+# ------------------------------------------------------------------ D-baro-1: stuck barometer
+def test_frozen_altitude_with_a_climb_rate_lands():
+    r = Rig()
+    r.to_hold()
+    r.tick(1.5)  # the rig's step from 0 to 0.5 m leaves the window
+    assert r.sup.state == State.HOLD, r.sup.status()
+    r.link.set(climb_mps=0.4)  # the drone climbs (vertical speed) but the altitude estimate stays at 0.5 m
+    r.tick(1.2)
+    assert r.sup.state == State.LANDING
+    assert "disagrees with the vertical speed" in r.sup.land_reason
+
+
+def test_steady_climb_and_hold_pass_the_altitude_consistency_check():
+    r = Rig()
+    r.to_climb()
+    alt = 0.0
+    for _ in range(int(2.5 / DT)):  # 0.3 m/s, altitude following it
+        alt += 0.3 * DT
+        r.link.set(climb_mps=0.3)
+        r.alt(alt)
+        r.tick()
+        if r.sup.state != State.CLIMB:
+            break
+    assert r.sup.state == State.HOLD, r.sup.status()
+    r.link.set(climb_mps=0.0)
+    r.tick(2.0)
+    assert r.sup.state == State.HOLD
+
+
+def test_dead_baro_in_flight_lands():
+    r = Rig()
+    r.to_hold()
+    r.link.set(baro_healthy=False)
+    r.tick()
+    assert r.sup.state == State.LANDING and "barometer" in r.sup.land_reason

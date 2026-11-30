@@ -105,6 +105,8 @@ class Supervisor:
         self.last_period: Optional[float] = None
         # ground altitude history, for the "barometer steady" check
         self._ground_alts: Deque[Tuple[float, float]] = collections.deque()
+        # (t, altitude, climb rate) while airborne, for the altitude-vs-climb check (D-baro-1)
+        self._vertical: Deque[Tuple[float, float, float]] = collections.deque()
         # the current hop
         self.height_m = 0.0
         self.hold_s = 0.0
@@ -364,6 +366,7 @@ class Supervisor:
         self.link.send_throttle(self.cfg.throttle_min_pwm)
         if t.armed:
             self.takeoff_gps = (t.gps_lat_deg, t.gps_lon_deg) if E.gps_healthy(t, self.cfg) else None
+            self._vertical.clear()
             self._to(State.CLIMB, "armed" + (" (GPS healthy: drift check on)" if self.takeoff_gps else
                                              " (no healthy GPS: drift check off, the pilot holds position)"))
             self.link.send_throttle(self.cfg.climb_pwm)
@@ -391,8 +394,10 @@ class Supervisor:
         if why:
             self._to_passive(why)
             return True
+        self._track_vertical(t)
         reasons = E.inflight_reasons(t, self.cfg, target_m=self.height_m, takeoff_gps=self.takeoff_gps,
-                                     pupper=self.pupper, loop_period_s=self.last_period, pack=self.pack())
+                                     pupper=self.pupper, loop_period_s=self.last_period, pack=self.pack(),
+                                     vertical=list(self._vertical))
         if reasons:
             self._to_landing(reasons[0])
             return True
@@ -482,6 +487,20 @@ class Supervisor:
                 "land_mark_mah": round(self.cfg.battery_capacity_mah * self.cfg.battery_land_used_fraction),
                 "capacity_mah": self.cfg.battery_capacity_mah,
                 "armed_s": round(p.armed_s, 1), "max_armed_s": self.cfg.max_pack_armed_s}
+
+    def _track_vertical(self, t: Telemetry) -> None:
+        """Fresh (altitude, climb rate) pairs from CLIMB and HOLD only. A stale or missing reading empties the
+        history (the freshness checks land on those), so a gap is never integrated across."""
+        fresh = (t.altitude is not None and t.altitude.age_s <= self.cfg.flight_telemetry_max_age_s
+                 and t.climb_mps is not None and (t.climb_age or 0.0) <= self.cfg.flight_telemetry_max_age_s)
+        if not fresh:
+            self._vertical.clear()
+            return
+        if self._vertical and t.now <= self._vertical[-1][0]:
+            return
+        self._vertical.append((t.now, t.altitude.value_m, t.climb_mps))
+        while self._vertical and self._vertical[0][0] < t.now - 2.0 * self.cfg.alt_consistency_window_s:
+            self._vertical.popleft()
 
     def _track_ground(self, t: Telemetry, now: float) -> None:
         if t.altitude is not None and t.altitude.age_s <= 1.0 and not t.armed:

@@ -129,6 +129,7 @@ class FakeVehicle:
         self._last_pilot_mode = self.pilot.mode
         self.z = 0.0  # true height above takeoff, m
         self.vz = 0.0
+        self.true_vz = 0.0
         self.x = self.y = 0.0  # true position, m (north, east)
         self.roll = self.pitch = 0.0
         self.landed = True
@@ -142,7 +143,10 @@ class FakeVehicle:
         self.baro_noise = 0.03  # m (1 sigma)
         self.ekf_alt = 0.0
         self.baro_alt = 0.0
-        self.baro_ok = True
+        self.baro_ok = True  # False = the sensor died (SIM_BARO_DISABLE): unhealthy at once, estimate stuck
+        self.baro_frozen = False  # True = readings stuck but still reported healthy (SIM_BARO_FREEZE)
+        self.baro_dead_for = 0.0
+        self.stuck_target: Optional[float] = None  # AltHold's height target while the estimate is stuck
         self.p0_hpa = 1013.25
         # battery
         self.capacity = float(self.params["BATT_CAPACITY"])
@@ -508,6 +512,12 @@ class FakeVehicle:
         elif self.mode == MODE_ALT_HOLD:
             # AltHold holds the *estimated* height; the true height absorbs baro drift
             target = self.climb_command() - (self.baro_drift_rate if not self.landed else 0.0)
+            if self.baro_stuck() and not self.landed:
+                # D-baro-1 (SITL): the estimate doesn't rise, so AltHold's height error grows and it climbs harder
+                if self.stuck_target is None:
+                    self.stuck_target = self.ekf_alt
+                self.stuck_target += self.climb_command() * dt
+                target = min(self.params["PILOT_SPEED_UP"] / 100.0, target + 0.5 * (self.stuck_target - self.ekf_alt))
         elif self.mode == MODE_LAND:
             # https://ardupilot.org/copter/docs/land-mode.html (A12)
             target = -self.params["LAND_SPEED"] / 100.0
@@ -517,11 +527,13 @@ class FakeVehicle:
             if self.landed and target <= 0:
                 target = 0.0
             self.vz += (target - self.vz) * min(1.0, dt / 0.3)
-        self.z += (self.vz + (self.updraft_mps if motors and not self.landed else 0.0)) * dt
+        # the true vertical speed, updraft included (the EKF and VFR_HUD.climb see the real motion)
+        self.true_vz = self.vz + (self.updraft_mps if motors and not self.landed else 0.0)
+        self.z += self.true_vz * dt
         if self.z <= 0.0:
             if self.vz < -0.05 and not self.landed:
                 self.impact_speeds.append(-self.vz)
-            self.z, self.vz = 0.0, 0.0
+            self.z, self.vz, self.true_vz = 0.0, 0.0, 0.0
             if not self.landed:
                 self.landed, self.landed_for = True, 0.0
                 self.log("touchdown", statustext=False)
@@ -573,7 +585,16 @@ class FakeVehicle:
             return "low"
         return ""
 
+    def baro_stuck(self) -> bool:
+        return self.baro_frozen or not self.baro_ok
+
     def _sensors(self, dt: float) -> None:
+        self.baro_dead_for = 0.0 if self.baro_ok else self.baro_dead_for + dt
+        if self.baro_stuck():
+            # SITL (D-baro-1): SCALED_PRESSURE and the EKF height both stay where they were. The vertical speed
+            # (VFR_HUD.climb) still follows the real motion.
+            return
+        self.stuck_target = None
         self.baro_drift += self.baro_drift_rate * dt
         measured = self.z + self.baro_drift + self.rng.gauss(0.0, self.baro_noise)
         self.baro_alt = measured
@@ -616,9 +637,9 @@ class FakeVehicle:
             m.attitude_send(boot_ms, self.roll, self.pitch, 0.0, 0.0, 0.0, 0.0)
         if self._due("GLOBAL_POSITION_INT"):
             lat, lon = self._latlon() if self.gps_enabled else (0, 0)
-            m.global_position_int_send(boot_ms, lat, lon, 0, int(self.ekf_alt * 1000), 0, 0, int(-self.vz * 100), 0)
+            m.global_position_int_send(boot_ms, lat, lon, 0, int(self.ekf_alt * 1000), 0, 0, int(-self.true_vz * 100), 0)
         if self._due("VFR_HUD"):
-            m.vfr_hud_send(0.0, 0.0, 0, int((self.effective(3) - 1000) / 10), 30.0 + self.ekf_alt, self.vz)
+            m.vfr_hud_send(0.0, 0.0, 0, int((self.effective(3) - 1000) / 10), 30.0 + self.ekf_alt, self.true_vz)
         if self._due("SCALED_PRESSURE"):
             press = self.p0_hpa * (1 - self.baro_alt / 44330.0) ** 5.255
             m.scaled_pressure_send(boot_ms, press, 0.0, 2000)
@@ -639,7 +660,9 @@ class FakeVehicle:
             ch = [self._radio_in(i) for i in range(1, 9)]
             m.rc_channels_send(boot_ms, 8, *ch, *([0] * 10), 200)
         if self._due("EKF_STATUS_REPORT"):
-            flags = EKF_ATTITUDE | EKF_VELOCITY_VERT | (EKF_POS_VERT_ABS if self.baro_ok else 0)
+            # SITL: with the baro dead, EKF3 kept its vertical flags for 5.0 s (SYS_STATUS said unhealthy at once)
+            vert_ok = self.baro_ok or self.baro_dead_for < 5.0
+            flags = EKF_ATTITUDE | ((EKF_VELOCITY_VERT | EKF_POS_VERT_ABS) if vert_ok else 0)
             if self.gps_enabled:
                 flags |= EKF_VELOCITY_HORIZ | EKF_POS_HORIZ_REL | EKF_POS_HORIZ_ABS
             m.ekf_status_report_send(flags, 0.1, 0.1, 0.1, 0.0, 0.0)

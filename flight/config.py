@@ -112,6 +112,10 @@ class FlightConfig:
     max_descent_rate_mps: float = 2.0  # PROPOSAL: falling faster than this outside LAND is implausible -> LAND
     min_plausible_alt_m: float = -0.5  # PROPOSAL: a relative altitude below -0.5 m in flight is implausible
     alt_source_disagree_m: float = 1.0  # PROPOSAL: two altitude sources more than 1 m apart -> implausible
+    # D-baro-1 (SITL): a frozen barometer kept the altitude estimate at 0 while the drone climbed past 7 m, and
+    # ArduPilot still called it healthy. The vertical speed kept telling the truth, so compare the two.
+    alt_consistency_window_s: float = 1.0  # PROPOSAL: over the last 1 s in CLIMB or HOLD ...
+    alt_consistency_max_m: float = 0.25  # PROPOSAL: ... the climb rate's integral and the altitude change may differ by 0.25 m
     # Battery (DECISIONS D-bat-6..9): 5200 mAh 100C 6S. ~45 A hover is ~9C, so sag is small (~0.2 V/cell);
     # landing is driven by mAh used, with sustained-sag and floor voltage checks behind it.
     battery_capacity_mah: float = 5200.0  # fixed: 5200 mAh, confirmed by the student

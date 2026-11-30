@@ -268,11 +268,30 @@ def baro_bad(gps: bool) -> Outcome:
     sim = build(gps)
     request_hop_and_hand_over(sim)
     _in_hold(sim)
+    t0 = sim.clock()
     sim.vehicle.baro_ok = False
     run_to_state(sim, State.LANDING, 2.0)
+    reacted = sim.clock() - t0
     reason = sim.supervisor.land_reason
     settle(sim)
-    return finish("Barometer / EKF goes bad", sim, {"LANDING on EKF health": "EKF" in reason}, f"LANDING: {reason}")
+    return finish("Barometer dies", sim, {
+        "LANDING on barometer health within 1 s": "barometer" in reason and reacted <= 1.0,
+    }, f"LANDING after {reacted:.2f} s: {reason}")
+
+
+def baro_frozen(gps: bool) -> Outcome:
+    """D-baro-1: readings stuck but still 'healthy'. SITL: the estimate stayed at 0 and the drone climbed past 7 m."""
+    sim = build(gps)
+    request_hop_and_hand_over(sim)
+    run_to_state(sim, State.CLIMB, 30)
+    sim.vehicle.baro_frozen = True
+    run_to_state(sim, State.LANDING, 10.0)
+    reason = sim.supervisor.land_reason
+    settle(sim)
+    return finish("Barometer freezes during the climb", sim, {
+        "LANDING on altitude vs vertical speed": "disagrees with the vertical speed" in reason,
+        "true height stayed under 1.0 m": sim.vehicle.max_z < 1.0,
+    }, f"LANDING: {reason} (true peak {sim.vehicle.max_z:.2f} m)")
 
 
 def robot_server_crash(gps: bool) -> Outcome:
@@ -320,7 +339,7 @@ def wind_drift_uncorrected(gps: bool) -> Outcome:
 
 SCENARIOS: List[Callable[[bool], Outcome]] = [
     full_hop, supervisor_killed, telemetry_freeze, authority_off, mode_changed, low_battery, climb_timeout,
-    altitude_ceiling, radio_loss, baro_bad, robot_server_crash, wind_pilot_corrects, wind_drift_uncorrected,
+    altitude_ceiling, radio_loss, baro_bad, baro_frozen, robot_server_crash, wind_pilot_corrects, wind_drift_uncorrected,
 ]
 
 

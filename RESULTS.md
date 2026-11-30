@@ -24,8 +24,10 @@ Every row has to be repeated in SITL and on the bench (PLAN.md steps 13 and 16).
 | Altitude above target + margin | on | PASS | LANDING: altitude 1.02 m is above target 0.5 m + 0.5 m (limit 1 m) (max 1.39 m) |
 | Safety pilot's radio lost | off | PASS | PASSIVE: ArduPilot's radio failsafe: the safety pilot's radio is lost, ArduPilot switched to LAND and is landing; supervisor released the throttle; ArduPilot radio failsafe after 0.36 s |
 | Safety pilot's radio lost | on | PASS | PASSIVE: ArduPilot's radio failsafe: the safety pilot's radio is lost, ArduPilot switched to LAND and is landing; supervisor released the throttle; ArduPilot radio failsafe after 0.36 s |
-| Barometer / EKF goes bad | off | PASS | LANDING: EKF not healthy: no vertical position estimate (needs attitude, vertical velocity, vertical position) |
-| Barometer / EKF goes bad | on | PASS | LANDING: EKF not healthy: no vertical position estimate (needs attitude, vertical velocity, vertical position) |
+| Barometer dies | off | PASS | LANDING after 0.04 s: barometer reports unhealthy in flight (ArduPilot SYS_STATUS): altitude can't be trusted |
+| Barometer dies | on | PASS | LANDING after 0.04 s: barometer reports unhealthy in flight (ArduPilot SYS_STATUS): altitude can't be trusted |
+| Barometer freezes during the climb | off | PASS | LANDING: altitude estimate disagrees with the vertical speed: the climb rate says +0.26 m over 1 s, the altitude moved +0.00 m (limit 0.25 m apart; stuck barometer?). Pilot: if it keeps climbing, take over (true peak 0.38 m) |
+| Barometer freezes during the climb | on | PASS | LANDING: altitude estimate disagrees with the vertical speed: the climb rate says +0.26 m over 1 s, the altitude moved +0.00 m (limit 0.25 m apart; stuck barometer?). Pilot: if it keeps climbing, take over (true peak 0.38 m) |
 | Robot server / Gemini goes away mid-hop | off | PASS | landed and disarmed (hold of 3 s done) |
 | Robot server / Gemini goes away mid-hop | on | PASS | landed and disarmed (hold of 3 s done) |
 | Wind drift, the pilot corrects | off | PASS | max 0.02 m from takeoff; landed and disarmed (hold of 3 s done) |
@@ -33,7 +35,7 @@ Every row has to be repeated in SITL and on the bench (PLAN.md steps 13 and 16).
 | Wind drift, the pilot doesn't correct | off | PASS | no drift check without GPS; drifted 17.0 m (the pilot and the tether are the only protection) |
 | Wind drift, the pilot doesn't correct | on | PASS | LANDING: drifted 3.3 m from the takeoff point (GPS; limit 3 m) |
 
-26 of 26 scenario runs passed.
+28 of 28 scenario runs passed.
 
 Checks on every run: never overrode a channel other than 3, never wrote a parameter, never forced
 arming, ended disarmed on the ground, never above the 1.5 m test ceiling.
