@@ -2,7 +2,7 @@
 
 Last updated 2026-11-30 (overnight session, no hardware). This file is everything a new agent (or person) needs to pick the work up with no other context. Read it top to bottom once. Then `flight_stack/docs/NEXT_LAB_SESSION.md` is the runbook for the next bench session, `flight_stack/STATUS.md` the hardware lab log, `DECISIONS.md` the reasoning behind every number, and `ASSUMPTIONS.md` what we believe about ArduPilot and how sure we are.
 
-**Where things stand.** Nothing has flown, and nothing has been written to the flight controller. The supervisor, its tests, and 36 end-to-end runs against real ArduPilot code (SITL) all pass. Tonight's SITL work found and handled five more ways a hop could go wrong (a frozen or dead barometer, LAND that won't disarm in wind, a weak motor, off-centre sticks at arming), found a parameter conflict that would have stopped the board arming, and left one open for the team: the liftoff sometimes trips the climb-rate check (D-climb-1, a safe-direction LAND). The two things blocking progress are a TA or team decision about the LiPo taped under Pupper (section 7 step 1) and one bench session with the transmitter (step 2, scripted in `NEXT_LAB_SESSION.md`).
+**Where things stand.** Nothing has flown, and nothing has been written to the flight controller. The supervisor, its tests, and 38 end-to-end runs against real ArduPilot code (SITL) all pass. Tonight's SITL work found and handled six more ways a hop could go wrong (a frozen or dead barometer, LAND that won't disarm in wind, a weak motor, off-centre sticks at arming, a lost message while arming), found a parameter conflict that would have stopped the board arming, and left one open for the team: the liftoff sometimes trips the climb-rate check (D-climb-1, a safe-direction LAND). The two things blocking progress are a TA or team decision about the LiPo taped under Pupper (section 7 step 1) and one bench session with the transmitter (step 2, scripted in `NEXT_LAB_SESSION.md`).
 
 ## 1. What the project is
 
@@ -169,13 +169,16 @@ Software implications (see step 1 in section 7, and `flight_stack/docs/pack_unde
 12. Docs: `docs/NEXT_LAB_SESSION.md` (runbook for the next bench session), `docs/pack_under_pupper.md` (every path that lowers Pupper's body, and the options, for the TA), test card lines (STABILIZE slot, "CLIMBING" call, kill-drop warning, pack inspection, log report, no wind without GPS), prompt safety points (`pilot_action`).
 14. Second and later hops (the 5-hop session in SITL): a hop was refused to arm because the pilot's pitch stick was off centre ("Arm: Pitch (RC2) is not neutral") and the supervisor went to FAULT. Now it reads the stick trims and deadzones and refuses the hop up front (D-sticks-1). Also: the mode switch has to be moved away and back to ALT_HOLD after each hop. Both are on the hop card.
 15. Open finding D-climb-1: the AltHold liftoff overshoots to 0.85-0.93 m/s, and single samples just past 1.0 m/s abort about 2 hops in 5 on "climbing much faster than commanded". A safe-direction LAND, so the limit is unchanged; the team should choose a fix (DECISIONS).
+16. Arming over a lossy link (D-arm-1): with 10% of link traffic dropped, a lost arm command or a lost minimum-throttle override ended the hop in FAULT. The supervisor now arms only once ArduPilot shows its minimum throttle on ch3, and re-sends an unanswered arm (never forced). New SITL row `lossy_link` passes.
+17. D-climb-1 investigated: the liftoff overshoot is physical (true vertical speed 0.87-0.92 m/s), so filtering the check would only hide real speed. A gentler climb step (130) completed 5 of 5 holds against 2 of 5 at 160. Default left for the team.
+18. `flight_stack/README.md` brought up to date.
 13. `gemini_pupper_work`: `flight_status` reads out `pilot_action`; `integration/pilot_action.patch`. All five patches apply in order to the pristine course repo and reproduce `gemini_pupper_work` (apart from its two `.gitignore` lines).
 
 **Tests now.**
-- flight_stack: **416 pass** (`cd flight_stack && .venv/bin/python -m pytest -q flight/tests`, about 16 s).
+- flight_stack: **418 pass** (`cd flight_stack && .venv/bin/python -m pytest -q flight/tests`, about 16 s).
 - `gemini_pupper_work`: `python3 lab/test.py robot` 36/36, `python3 robot/test_flight_tools.py` 43/43, `python3 robot/test_flight_guard.py` 13/13.
 - Fake scenarios: 30 of 30 (`RESULTS.md`).
-- SITL: **36 of 36 runs pass** (`RESULTS_SITL.md`), plus the opt-in 5-hop session: PASS (5 hops, every one landed and disarmed; 3 completed the hold, 2 aborted in the climb on D-climb-1).
+- SITL: **38 of 38 runs pass** (`RESULTS_SITL.md`), plus the opt-in 5-hop session: PASS (5 hops, every one landed and disarmed; 3 completed the hold, 2 aborted in the climb on D-climb-1).
 
 ## 6. SITL: what real ArduPilot code taught us
 
@@ -203,6 +206,7 @@ Findings, each one something that would have hit the real board:
 | 14 | ArduPilot won't arm with roll, pitch or yaw off centre; the supervisor then went to FAULT | D-sticks-1 preflight check |
 | 15 | ArduPilot changes mode only when the switch moves: after LAND the pilot must flip it away and back | hop card |
 | 16 | AltHold liftoff overshoots the commanded climb, and trips the 1 m/s check now and then | open: D-climb-1 |
+| 17 | One lost message (arm command, or the min-throttle override before it) ended a hop in FAULT | D-arm-1: arm on confirmed min throttle, re-send unanswered arms |
 
 Settled assumptions (full table at the end of `ASSUMPTIONS.md`):
 - Confirmed: A1, A2, A3 (overrides from sysid 200 ignored, 255 honoured), A4, A5/A27, A6, A8/A9, A10 (with the fence catch), A11, A13, A23 (plain disarm in flight refused silently), A24 (kill at 0.9 m: motors stop in 0.5 s, ground at 3.9 m/s, disarmed 4.7 s later), A26, A28.
@@ -223,7 +227,7 @@ What SITL can't tell us: the low, heavy pack's effect on stability, real vibrati
 4. **Student setup, props off:** radio and accelerometer calibration, a props-off motor test for frame 18's order and directions.
 5. **Tethered manual hover** (`TEST_CARD_hover.md`, after `TEST_CARD_lift.md`). Then run `python -m flight.tools.flight_log <log>.BIN` on its log: hover throttle and current replace the guesses; the altitude-vs-climb gap must be well under 0.25 m; any WARNING is a no-go until understood. Put the real hover throttle into `flying_pupper_6s.json` (`hoverThrOut`) and re-run SITL.
 6. **Before the first hop:** TA review of the patches (`integration/`, five now) and the flight pose; step 1 resolved; the service bench test on the Pi (watch for loop overruns with the robot stack running); then `TEST_CARD_hop.md`.
-7. **Decide D-climb-1** (DECISIONS): keep the instantaneous 1 m/s climb check and accept the occasional aborted hop, or require 0.3 s, or set `MOT_THST_HOVER` from the hover log, or a gentler climb step. Look at the hover log's climb rate first.
+7. **Decide D-climb-1** (DECISIONS): the liftoff overshoot is real (about 0.9 m/s true), and the 1 m/s check aborts some hops. First thing to try: `climb_step_pwm` 130 (5 of 5 holds in SITL against 2 of 5 at 160), after looking at the hover log's climb rate (`flight_log`). Filtering the check would only hide real speed.
 8. **Software still open** (no hardware needed):
    - A slowly drifting barometer is invisible to every check (D-baro-1); only the pilot and tether cover it.
    - The motor check skips silently if the FC never streams SERVO_OUTPUT_RAW. Confirm the stream on the bench (the service's telemetry), then consider making it required.
@@ -281,7 +285,7 @@ SITL:
 - **The fake's A12 reading was stricter than reality.** It needed the stick at minimum to disarm in LAND; SITL disarms with it centred. Fixed to match SITL, with the old reading kept as an option.
 - **Scenario bookkeeping.** The first `service_hop` started watching states after the hop request and stopped before the last status, so it reported a working hop as failed. A test harness bug, fixed; the service was fine.
 - **Small slips.** A Python edit inserted functions between `@dataclass` and its class (import error, caught by the tests at once); a self-check `assert` in an edit script was wrong and stopped it halfway (re-run on the rest); `channels.py`'s first version also rewrote "on ch5" in a comment about the board, which would have made it say something false (removed).
-- **The session scenario failed three times, each time on something real.** First the pilot never moved the mode switch out of LAND (ArduPilot changes mode only on switch movement); then a hop failed to arm on an off-centre pitch stick and the supervisor went to FAULT (fixed with a preflight check); then takeoff transients tripped the climb-rate check (left as a finding, D-climb-1, because changing the check to make the row pass would break rule 10). The row now checks what it is for: cooldown, pack accounting, and every hop ending disarmed.
+- **The session and lossy-link rows failed, each time on something real.** First the pilot never moved the mode switch out of LAND (ArduPilot changes mode only on switch movement); then a hop failed to arm on an off-centre pitch stick and the supervisor went to FAULT (fixed with a preflight check); then takeoff transients tripped the climb-rate check (left as a finding, D-climb-1, because changing the check to make the row pass would break rule 10). The row now checks what it is for: cooldown, pack accounting, and every hop ending disarmed. The lossy-link row then showed one lost message could FAULT a hop before takeoff, twice over (D-arm-1).
 - **My hold lead had a bug that only a full run showed.** It used the instantaneous climb rate, so a liftoff spike gave a 0.35 m lead and a hold at 0.27 m; in the weak-motor row the drone then dropped to the ground. Unit tests and three targeted SITL runs had passed. Lesson: one new number that depends on a noisy signal needs a cap, and a full run after every change to the climb. Capped at 0.15 m; the full hop now checks where the hold begins.
 - **Time.** SITL runs in real time: the full suite is about 15 minutes, so changes were batched and subsets run while writing docs.
 
@@ -292,7 +296,7 @@ SITL:
 - **Kill switch option:** 31 (Motor Emergency Stop) or 165 (Arm/Emergency Stop)?
 - **Compass:** present? Turn its arming check back on?
 - **The Pi:** current IP? Disable ModemManager?
-- **Reviews:** every PROPOSAL in `config.py` (new tonight: `alt_consistency_*`, `stuck_ground_*`, `motor_saturation_*`, `hold_lead_s`), the DECISIONS entries, and the TA review of the robot patches.
+- **Reviews:** every PROPOSAL in `config.py` (new tonight: `alt_consistency_*`, `stuck_ground_*`, `motor_saturation_*`, `hold_lead_s`, `hold_lead_max_m`, `arm_retry_s`), the DECISIONS entries, and the TA review of the robot patches.
 - **Outdoor flying without GPS:** SITL drifted 11.8 m in one hop in 4 m/s of wind. Indoors only without GPS?
 
 ## 10. Commands
@@ -300,7 +304,7 @@ SITL:
 From `flight_stack/` (hardware commands only with the student's OK and props off):
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt   # pymavlink, pyserial, PyYAML, pytest
-.venv/bin/python -m pytest -q flight/tests                           # 416 tests
+.venv/bin/python -m pytest -q flight/tests                           # 418 tests
 .venv/bin/python -m flight.scenarios                                 # fake-vehicle scenarios -> RESULTS.md
 PYTHONPATH=. .venv/bin/python -m flight.sitl.scenarios               # SITL scenarios -> RESULTS_SITL.md (~15 min)
 PYTHONPATH=. .venv/bin/python -m flight.sitl.scenarios session_five_hops   # slow, opt-in (~12 min)
