@@ -78,6 +78,7 @@ class FlightConfig:
     min_hold_s: float = 0.0  # PROPOSAL: a zero hold is allowed (climb then land)
     wait_authority_s: float = 20.0  # PROPOSAL: authority off->on within 20 s of the request (§5)
     arm_settle_s: float = 0.5  # PROPOSAL: send minimum throttle this long before the arm command
+    arm_retry_s: float = 1.0  # PROPOSAL: re-send a plain arm request after 1 s without an answer (a lost message)
     arm_timeout_s: float = 3.0  # PROPOSAL: armed within 3 s, else disarm and FAULT (§5)
     hold_lead_s: float = 0.35  # PROPOSAL: switch to hold when altitude + climb rate x 0.35 s reaches the target: the
     # centre-throttle override can reach the FC up to override_min_gap_s late (D-radio-1), so lead by that much

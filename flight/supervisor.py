@@ -379,12 +379,30 @@ class Supervisor:
                                              " (no healthy GPS: drift check off, the pilot holds position)"))
             self.link.send_throttle(self.cfg.climb_pwm)
             return
+        arm_texts = sum(1 for x in t.status_texts if x.startswith(("Arm", "PreArm")))
         if self.arm_sent_at is None:
-            if now - self.state_since >= self.cfg.arm_settle_s:
+            # Arm only once ArduPilot shows our minimum throttle on ch3 (RC_CHANNELS reports the overridden value, A26):
+            # SITL with link loss armed against the pilot's centred stick ("Throttle (RC3) is not neutral").
+            thr = t.rc(self.cfg.throttle_channel)
+            confirmed = thr is not None and thr <= self.cfg.throttle_min_pwm + 10
+            if not confirmed and now - self.state_since > self.cfg.arm_timeout_s:
+                self.link.release_overrides()
+                self._fault(f"ArduPilot never showed the minimum-throttle override on ch{self.cfg.throttle_channel} "
+                            f"(saw {thr}); not armed")
+                return
+            if now - self.state_since >= self.cfg.arm_settle_s and confirmed:
                 self.link.arm()
-                self.arm_sent_at = now
+                self.arm_sent_at = self._last_arm_cmd = now
+                self._arm_texts_at_send = arm_texts
                 self._event("arm command sent")
             return
+        # A lost command (SITL, 10% link loss: FAULT "not armed within 3 s") is re-sent, still never forced; not after
+        # ArduPilot has answered with a refusal, which a repeat wouldn't change.
+        if (now - self._last_arm_cmd >= self.cfg.arm_retry_s and arm_texts == self._arm_texts_at_send
+                and now - self.arm_sent_at < self.cfg.arm_timeout_s):
+            self.link.arm()
+            self._last_arm_cmd = now
+            self._event("no answer to the arm command: sent it again")
         if now - self.arm_sent_at > self.cfg.arm_timeout_s:
             texts = [s for s in t.status_texts if "Arm" in s][-1:]
             self.link.disarm()

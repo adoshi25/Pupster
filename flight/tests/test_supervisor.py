@@ -26,9 +26,16 @@ class FakeLink:
         self.calls = []
         self.params = {}
         self.last_throttle = None
+        self.echo = True  # False: ArduPilot isn't taking our overrides
 
     def telemetry(self):
-        return replace(self.t, now=self.clock())
+        t = replace(self.t, now=self.clock())
+        # like ArduPilot (A26): with authority on (RC7 high), RC_CHANNELS shows our throttle override on ch3
+        if self.last_throttle is not None and len(t.rc_channels) >= 7 and t.rc_channels[6] > 1700 and self.echo:
+            ch = list(t.rc_channels)
+            ch[2] = self.last_throttle
+            t = replace(t, rc_channels=tuple(ch))
+        return t
 
     def send_throttle(self, pwm):
         self.calls.append(("throttle", pwm))
@@ -744,3 +751,33 @@ def test_hold_lead_is_capped_so_a_liftoff_spike_cannot_hold_low():
     r.alt(0.36)
     r.tick()
     assert r.sup.state == State.HOLD and "0.15 m lead" in r.sup.events[-1][2]
+
+
+def test_an_unanswered_arm_is_sent_again_but_not_after_a_refusal():
+    """SITL with 10% link loss: the one arm command was lost and the supervisor went to FAULT."""
+    r = Rig()
+    r.to_arming()
+    r.tick(0.6)
+    assert r.link.calls.count(("arm",)) == 1
+    r.tick(1.1)
+    assert r.link.calls.count(("arm",)) == 2  # no answer at all: sent again (never forced)
+    r.link.set(status_texts=("Arm: Pitch (RC2) is not neutral",))
+    r.tick(1.5)
+    assert r.link.calls.count(("arm",)) == 2  # ArduPilot answered: a repeat wouldn't help
+    r.tick(1.0)
+    assert r.sup.state == State.FAULT and "Pitch (RC2)" in r.sup.fault_reason
+
+
+def test_arm_waits_for_ardupilot_to_show_minimum_throttle():
+    """SITL with link loss: the arm reached ArduPilot before the min-throttle override ("Throttle (RC3) is not neutral")."""
+    r = Rig()
+    r.link.echo = False
+    r.to_arming()
+    r.tick(2.0)
+    assert ("arm",) not in r.link.calls
+    r.tick(1.5)
+    assert r.sup.state == State.FAULT and "minimum-throttle override" in r.sup.fault_reason
+    r2 = Rig()
+    r2.to_arming()
+    r2.tick(0.6)
+    assert ("arm",) in r2.link.calls
