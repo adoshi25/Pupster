@@ -47,6 +47,8 @@ Hardware (only with the student's OK right then; CONTEXT.md rule 2). Name the po
 Each command prints its checklist before opening the port:
 ```sh
 .venv/bin/python -m flight.hw.inventory --port /dev/ttyACM0 --props-off-battery-unplugged     # read-only inventory
+.venv/bin/python -m flight.hw.param_dump --port <port> --props-off-battery-unplugged --out live.parm   # read-only param dump
+.venv/bin/python -m flight.hw.rc_listen --port <port> --props-off-battery-in --seconds 30   # read-only switch mapping
 .venv/bin/python -m flight.service --serial /dev/ttyACM0 --props-off-battery-unplugged        # bench: props off, no battery
 .venv/bin/python -m flight.service --serial /dev/ttyACM0 --supervised-flight-test             # only during a supervised flight test
 .venv/bin/python -m flight.service --udp 14550                                                # ArduPilot SITL on localhost
@@ -67,6 +69,8 @@ Each command prints its checklist before opening the port:
 | `flight/sim.py`, `flight/scenarios.py` | simulated-time wiring and the end-to-end scenarios |
 | `flight/params/` | `safety_params.yaml`, `check.py` (golden-file comparison, .param/.parm parsing) |
 | `flight/hw/inventory.py` | read-only firmware/sensor inventory (never run against hardware by Claude) |
+| `flight/hw/param_dump.py` | read-only parameter dump (PARAM_REQUEST_LIST/READ only) |
+| `flight/hw/rc_listen.py` | read-only RC channel listener for mapping the transmitter switches |
 | `flight/hw/serial_transport.py` | USB serial transport; refuses without an explicit hardware mode, prints the checklist |
 | `integration/` | patches against the course repo, for TA review |
 | `RESULTS.md` | end-to-end results table |
