@@ -1,8 +1,8 @@
 # Flying Pupper handoff
 
-Last updated 2026-11-30 (overnight session, no hardware). This file is everything a new agent (or person) needs to pick the work up with no other context. Read it top to bottom once. Then `flight_stack/docs/NEXT_LAB_SESSION.md` is the runbook for the next bench session, `flight_stack/STATUS.md` the hardware lab log, `DECISIONS.md` the reasoning behind every number, and `ASSUMPTIONS.md` what we believe about ArduPilot and how sure we are.
+Last updated 2026-11-30, about 04:40 (end of the overnight session, no hardware). This file is everything a new agent (or person) needs to pick the work up with no other context. Read it top to bottom once. Then `flight_stack/docs/NEXT_LAB_SESSION.md` is the runbook for the next bench session, `flight_stack/STATUS.md` the hardware lab log, `DECISIONS.md` the reasoning behind every number, and `ASSUMPTIONS.md` what we believe about ArduPilot and how sure we are.
 
-**Where things stand.** Nothing has flown, and nothing has been written to the flight controller. The supervisor, its tests, and 38 end-to-end runs against real ArduPilot code (SITL) all pass. Tonight's SITL work found and handled six more ways a hop could go wrong (a frozen or dead barometer, LAND that won't disarm in wind, a weak motor, off-centre sticks at arming, a lost message while arming), found a parameter conflict that would have stopped the board arming, and left one open for the team: the liftoff sometimes trips the climb-rate check (D-climb-1, a safe-direction LAND). The two things blocking progress are a TA or team decision about the LiPo taped under Pupper (section 7 step 1) and one bench session with the transmitter (step 2, scripted in `NEXT_LAB_SESSION.md`).
+**Where things stand.** Nothing has flown, and nothing has been written to the flight controller. The supervisor, its tests, and 39 end-to-end runs against real ArduPilot code (SITL) all pass. Tonight's SITL work found and handled six more ways a hop could go wrong (a frozen or dead barometer, LAND that won't disarm in wind, a weak motor, off-centre sticks at arming, a lost message while arming), found a parameter conflict that would have stopped the board arming, and left one open for the team: the liftoff sometimes trips the climb-rate check (D-climb-1, a safe-direction LAND). The two things blocking progress are a TA or team decision about the LiPo taped under Pupper (section 7 step 1) and one bench session with the transmitter (step 2, scripted in `NEXT_LAB_SESSION.md`).
 
 ## 1. What the project is
 
@@ -164,7 +164,7 @@ Software implications (see step 1 in section 7, and `flight_stack/docs/pack_unde
 7. Channel layout in one place (`flight/params/channels.py`): checks a parameter file against `config.py` and ArduPilot's own rule, and `--set mode=N kill=N authority=N --write` moves all three in the YAML and config together. The fake, the scripted pilot and SITL now follow `config.py`'s channels. It found the `RC5_OPTION` 153 conflict (section 4).
 8. `rc_listen` additions for the bench session: the switch channels in the order they first moved with a suggested `--set` line, jitter per channel, and the longest stretch with every channel frozen.
 9. `flight/tools/flight_log.py`: an offline report from a dataflash log, so the tethered hover gives the numbers the limits were guessed from.
-10. New SITL rows: GPS glitch, GPS lost, weak motor, Pi loop stall, a full hop through `flight.service` over HTTP, `stop.sh`'s flight guard mid-hop, and a slow 5-hop session (opt-in).
+10. New SITL rows: GPS glitch, GPS lost, weak motor, Pi loop stall, 10% link loss, a full hop through `flight.service` over HTTP, Gemini's own `hop` and `flight_status` tools (part7, on the course desk-test robot) through the service, `stop.sh`'s flight guard mid-hop, and a slow 5-hop session (opt-in).
 11. Fake vehicle brought in line with SITL: barometer faults, updraft in the climb rate, motor outputs, LAND disarming with the stick centred (A12).
 12. Docs: `docs/NEXT_LAB_SESSION.md` (runbook for the next bench session), `docs/pack_under_pupper.md` (every path that lowers Pupper's body, and the options, for the TA), test card lines (STABILIZE slot, "CLIMBING" call, kill-drop warning, pack inspection, log report, no wind without GPS), prompt safety points (`pilot_action`).
 14. Second and later hops (the 5-hop session in SITL): a hop was refused to arm because the pilot's pitch stick was off centre ("Arm: Pitch (RC2) is not neutral") and the supervisor went to FAULT. Now it reads the stick trims and deadzones and refuses the hop up front (D-sticks-1). Also: the mode switch has to be moved away and back to ALT_HOLD after each hop. Both are on the hop card.
@@ -178,7 +178,7 @@ Software implications (see step 1 in section 7, and `flight_stack/docs/pack_unde
 - flight_stack: **418 pass** (`cd flight_stack && .venv/bin/python -m pytest -q flight/tests`, about 16 s).
 - `gemini_pupper_work`: `python3 lab/test.py robot` 36/36, `python3 robot/test_flight_tools.py` 43/43, `python3 robot/test_flight_guard.py` 13/13.
 - Fake scenarios: 30 of 30 (`RESULTS.md`).
-- SITL: **38 of 38 runs pass** (`RESULTS_SITL.md`), plus the opt-in 5-hop session: PASS (5 hops, every one landed and disarmed; 3 completed the hold, 2 aborted in the climb on D-climb-1).
+- SITL: **39 of 39 runs pass** (`RESULTS_SITL.md`), plus the opt-in 5-hop session: PASS (5 hops, every one landed and disarmed; 3 completed the hold, 2 aborted in the climb on D-climb-1).
 
 ## 6. SITL: what real ArduPilot code taught us
 
