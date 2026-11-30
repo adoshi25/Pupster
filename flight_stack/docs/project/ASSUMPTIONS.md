@@ -49,22 +49,29 @@ Evidence is a scenario in `flight_stack/flight/sitl/scenarios.py` (results table
 |---|---|---|
 | A1 | confirmed | modes 0/2/9 seen in HEARTBEAT.custom_mode in every run |
 | A2 | confirmed | full_hop: ArduPilot took ch3 overrides, other channels stayed with the pilot (Sniffer: only ch3 ever set) |
-| A3 | not tested (supervisor always sends as sysid 255 = MAV_GCS_SYSID) | |
+| A3 | confirmed (probes.py a3) | with authority on, an override from sysid 200 left ch3 at the pilot's 1000; one from 255 set it to 1200 |
 | A4 | confirmed | supervisor_killed: pilot's throttle back 1.03-1.06 s after the last override (RC_OVERRIDE_TIME 1) |
 | A5, A27 | confirmed | authority_off: pilot's throttle back 0.13-0.16 s after the switch went low |
-| A6 | partly: "RC6: MotorEStop LOW" at boot; e-stop not exercised in flight | |
+| A6 | confirmed (probes.py a24) | "RC6: MotorEStop HIGH" in flight stopped the motors |
 | A7 | REFUTED as written | FS_OPTIONS defaults to 16 in 4.7.3 ("continue if in pilot controlled modes on GCS failsafe"): the GCS failsafe did NOT land in AltHold ("GCS Failsafe - Continuing Pilot Control"). Fixed: FS_OPTIONS 0 in safety_params.yaml; fake models it. With 0: LAND 2.05-2.29 s after the supervisor died |
 | A8, A9 | confirmed for 4.7.3 | SITL dump has MAV_GCS_SYSID, PILOT_SPD_UP, LAND_SPD_MS, ATC_ANGLE_MAX, ARMING_SKIPCHK and none of the old names. The supervisor only asked for the old names: fixed (`request_names`) |
 | A10 | confirmed, with a catch | climb at 1660 µs ~0.37 m/s, BUT AC_Avoid caps climbs at FENCE_ALT_MAX - FENCE_MARGIN; default margin 2 with a 2 m fence = no climb at all. Fixed: FENCE_MARGIN 1.0 |
 | A11 | confirmed | arming in AltHold worked with the supervisor's minimum-throttle override; also new: arming right after boot fails "Accels inconsistent" until ArduPilot's pre-arm passes (preflight now checks SYS_STATUS PREARM_CHECK) |
-| A12 | partly | every LAND ended disarmed with throttle at minimum (supervisor override, or the scripted pilot lowering the stick on touchdown). LAND with the stick centred and no override was not tested: still open |
+| A12 | settled: the source is right (probes.py a12) | LAND with the stick centred (1500) and no override disarmed 0.4 s after touchdown. The fake now does the same by default |
 | A13 | confirmed | relative_alt tracked SIM_STATE true height within ~0.1 m with GPS off and on |
-| A20 | partly | arming with FENCE_ENABLE 1 and no GPS worked, and the hop ran; a no-GPS fence breach was not provoked |
-| A23, A24 | not tested | |
-| A25 | REFUTED (the unsafe way), source-confirmed | radio_loss failed both GPS settings: with MAVLink overrides streaming, ArduPilot's radio failsafe never fired, and the supervisor didn't notice either. RC_Channels::read_input() treats new overrides as fresh input (has_new_overrides), so the RC_FS_TIMEOUT timer never runs out; RC_CHANNELS keeps coming with frozen values. OPEN SAFETY ITEM: see HANDOFF.md |
+| A20 | confirmed, with a catch (probes.py a20) | GPS off and on: STABILIZE climb past FENCE_ALT_MAX 2 m gave "Max Alt fence breached" and LAND at a true 2.40 / 2.17 m, but a fast climb overshot to 6.25 / 5.93 m. The fence starts a LAND, it isn't a ceiling; the tether is |
+| A23 | confirmed (probes.py a23) | three plain MAVLink disarms at 0.9 m were refused silently; still armed and flying |
+| A24 | confirmed (probes.py a24) | kill at 0.9 m: motors 1000 within 0.5 s, ground 0.66 s later at 3.9 m/s, disarmed 4.7 s after landing |
+| A31 (new) | ArduPilot reports a dead barometer quickly and the EKF follows | **REFUTED in part** (D-baro-1): SYS_STATUS cleared the baro bit in 0.1 s, but EKF3 kept its vertical flags for 5.0 s. The supervisor now lands on the SYS_STATUS bit |
+| A32 (new) | A frozen barometer is reported unhealthy, or at least LAND copes | **REFUTED in SITL** (D-baro-1): SIM_BARO_FREEZE stayed "healthy", the altitude estimate stuck at 0, and the true height went past 7 m (LAND didn't stop it). Real AP_Baro marks a reading that never changes unhealthy after 2 s. The supervisor now lands when altitude and vertical speed disagree by 0.25 m over 1 s; SITL then peaked at 0.65 / 0.91 m |
+| A33 (new) | LAND always ends in a disarm once on the ground | **REFUTED in SITL with GPS and 4 m/s wind** (D-land-1): LAND held position by leaning ~16 degrees on the ground, the land detector never fired (LDET large angle request), and ArduPilot refuses a GCS disarm until it does. The supervisor now asks the pilot for the kill switch after 4 s down |
+| A34 (new) | ArduPilot warns when a motor runs out of thrust | **REFUTED in SITL** (D-motor-1): motor 1 at 60% thrust sat at 1949 us with no message ("Potential Thrust Loss" only appeared after a kill in the air). The supervisor now lands on 0.5 s at full output |
+| A35 (new) | SIM_WIND_SPD is the wind at the drone | **REFUTED** (SITL setup): SIM_WIND_T 0 scales it by sqrt(height / 60 m) below 60 m, about 0.09 at 0.5 m. The wind scenarios now set SIM_WIND_T 1 |
+| A36 (new) | A GPS glitch moves the drone in AltHold | **REFUTED in SITL** (gps_glitch): a 20 m GPS jump moved it 0.04 m; only the supervisor's raw-GPS drift check reacted (a false LAND, the safe direction) |
+| A25 | REFUTED (the unsafe way), source-confirmed | radio_loss failed both GPS settings: with MAVLink overrides streaming, ArduPilot's radio failsafe never fired, and the supervisor didn't notice either. RC_Channels::read_input() treats new overrides as fresh input (has_new_overrides), so the RC_FS_TIMEOUT timer never runs out; RC_CHANNELS keeps coming with frozen values. Mitigated by D-radio-1 (spaced overrides, RC_FS_TIMEOUT 0.2 s): see the SITL re-run in RESULTS_SITL.md. Needs the receiver failsafe set to no pulses (D-radio-2) |
 | A26 | confirmed: RC_CHANNELS shows the OVERRIDDEN value | trace during CLIMB: rc3 1660 (override) while the pilot's stick was 1500 |
 | A28 | confirmed: 4 Hz honoured | full_hop: supervisor link heartbeat period 0.247 s |
 | A30 | partly | low_battery: supervisor landed on 3.45 V/cell for 1 s before ArduPilot's 5 s voltage timer |
 | others (A14-A19, A21, A22, A29) | unchanged: source/spec checks, not exercised by SITL | |
 
-Not reproduced in SITL (scenario injection, not supervisor, needs work): barometer disable (SIM_BARO_DISABLE on both baros didn't make EKF or SYS_STATUS report unhealthy within 5 s, so the supervisor never saw a fault), and uncorrected wind (4 m/s SIM wind drifted the 3 kg model only 0.3 m during a hop, so the 3 m GPS drift check never had anything to catch).
+Fixed 2026-11-30 (D-baro-1, SITL wind profile in DECISIONS.md); kept for the record. Was not reproduced in SITL: barometer disable (SIM_BARO_DISABLE on both baros didn't make EKF or SYS_STATUS report unhealthy within 5 s, so the supervisor never saw a fault), and uncorrected wind (4 m/s SIM wind drifted the 3 kg model only 0.3 m during a hop, so the 3 m GPS drift check never had anything to catch).
