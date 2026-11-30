@@ -73,7 +73,35 @@ async def interactive_action(robot: Robot, action: str) -> Result:
     # QUEUE IT:
     # 5. return await robot.queue(f"{trick.name} {clip}", job, trick.clip_time_estimate(clip),
     #                              then=...)   LOCOMOTION after the exit clip, else trick.
-    return not_written("TODO 9", "interactive_action in lab/part5_interactive_action.py")
+
+    # 1. Look up the action; if there is none, list the real ones
+    found = robot.action_ids().get(action)
+    if found is None:
+        return Result(False, f"unknown interactive action {action}; available: {list(robot.action_ids())}")
+    trick, clip = found
+    leaves = clip == trick.exit_clip
+
+    # 2. Now-check: will Pupper be in the trick when this runs? (state_after_queue,
+    #    so "sit, then shake" in one breath works)
+    if robot.state_after_queue is not trick:
+        return Result(False, f"{action} only works while {trick.name} is running; "
+                             f"play it first (play_trick {trick.name})")
+
+    # 3. The job, run later by the queue: check again, then act
+    async def job() -> Result:
+        if robot.state_now is not trick:  # a fall, an e-stop or a stop since it was queued
+            return Result(False, f"{action} needs {trick.name} running, and it no longer is; "
+                                 f"play it first (play_trick {trick.name})")
+        if leaves:  # the exit clip leaves the trick: locomotion takes the legs, playing it on the way
+            res = await robot.switch_to(LOCOMOTION_CONTROLLER)
+            if not res.ok:
+                return Result(False, f"{clip} did not hand the legs back to locomotion: {res.message}")
+            return Result(True, f"played {clip}; {trick.name} is over, back in locomotion mode")
+        return await robot.play_clip(trick, clip)
+
+    # 4. Queue it: after the exit clip Pupper is in locomotion, else still in the trick
+    return await robot.queue(f"{trick.name} {clip}", job, trick.clip_time_estimate(clip),
+                             then=LOCOMOTION if leaves else trick)
     # ====================================
 
 
@@ -94,10 +122,15 @@ async def interactive_action(robot: Robot, action: str) -> Result:
 # ========== TODO 10: YOUR CODE HERE ==========
 @tool(
     "interactive_action",
-    "TODO 10: describe interactive_action for Gemini. Actions:\n{actions}",
-    action=Param("string", "TODO 10", enum=ACTION_IDS),
+    "Ask Pupper for one action of the interactive trick it is in, such as shaking a paw "
+    "while sitting. Each action only works while its trick is running: play that trick "
+    "with play_trick first. You can call play_trick and then interactive_action right "
+    "after it, and they run in that order. Pupper stays in the trick after an action. "
+    "The trick ends with its exit action (the one that stands Pupper up), or with any "
+    "other motion, which plays the exit first. Use the exact action name from the list. "
+    "Actions:\n{actions}",
+    action=Param("string", "The exact action name from the list, e.g. shake_left.", enum=ACTION_IDS),
 )
 async def interactive_action_tool(robot: Robot, action: str) -> Result:
-    # One line: call interactive_action(robot, action) (your TODO 9), await it, and return it.
-    return not_written("TODO 10", "interactive_action in lab/part5_interactive_action.py")
+    return await interactive_action(robot, action)
 # =====================================
