@@ -76,7 +76,7 @@ def test_arming_refused_with_kill_switch():
 
 
 def test_althold_climb_rate_deadzone_and_limits():
-    sim = Sim(pilot=ScriptedPilot(authority=True))
+    sim = Sim(pilot=ScriptedPilot(authority=True), params={"AVOID_ENABLE": 0})  # the stick mapping alone
     v = sim.vehicle
     for thr, want in [(1500, 0.0), (1599, 0.0), (1401, 0.0), (1660, 2.5 * 60 / 400), (2000, 2.5),
                       (1000, -2.5), (1300, -2.5 * 100 / 400)]:
@@ -239,7 +239,8 @@ def test_arming_refused_on_a_tired_pack(kw, words):
 
 
 def test_altitude_fence():
-    sim = Sim(pilot=ScriptedPilot(authority=True), params={"FENCE_ALT_MAX": 1.0})
+    # avoidance off: this checks the breach action itself (with avoidance on it never gets there)
+    sim = Sim(pilot=ScriptedPilot(authority=True), params={"FENCE_ALT_MAX": 1.0, "AVOID_ENABLE": 0})
     arm(sim)
     sim.run  # noqa
     gcs(sim, 5.0, throttle=1800)
@@ -315,3 +316,15 @@ def test_param_read_and_no_writes_seen():
     gcs(sim, 0.1)
     assert sim.link.params == {"FS_GCS_ENABLE": 5.0, "RC_OVERRIDE_TIME": 1.0}
     assert sim.vehicle.param_set_attempts == []
+
+
+def test_fence_avoidance_stops_climb_at_alt_max_minus_margin():
+    """Real 4.7.3 behaviour found in SITL: AC_Avoid caps climbs at FENCE_ALT_MAX - FENCE_MARGIN."""
+    sim = Sim(pilot=ScriptedPilot(authority=True), params={"FENCE_MARGIN": 2.0})
+    arm(sim)
+    gcs(sim, 6.0, throttle=1800)
+    assert sim.vehicle.max_z < 0.3  # 2 m fence - 2 m margin: no climb
+    sim = Sim(pilot=ScriptedPilot(authority=True))  # FENCE_MARGIN 1.0 (safety list)
+    arm(sim)
+    gcs(sim, 10.0, throttle=1800)
+    assert 0.8 < sim.vehicle.max_z < 1.15 and not sim.vehicle.fence_breached

@@ -144,6 +144,11 @@
   reason: A low ceiling for tests, above the supervisor's 1.5 m test ceiling and at the tether's length.
   doc: https://ardupilot.org/copter/docs/common-ac2_simple_geofence.html
   verify: Verify the name for the installed version.
+- name: FENCE_MARGIN
+  value: 1.0
+  reason: Avoidance stops climbs at FENCE_ALT_MAX minus this. The default 2 with a 2 m fence leaves 0 m, so AltHold would never climb (found in SITL 4.7.3). 1 is the minimum, giving a 1.0 m hard stop.
+  doc: https://ardupilot.org/copter/docs/common-ac2_simple_geofence.html
+  verify: Verify the name for the installed version. With FENCE_ALT_MAX 2 the drone stops climbing at about 1 m in AltHold (checked in SITL).
 - name: FENCE_ACTION
   value: 2
   reason: Fence breach = always Land.

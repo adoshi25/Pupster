@@ -586,3 +586,21 @@ def test_heartbeat_at_1hz_keeps_flying_attitude_stale_lands():
     r.link.set(attitude_age=0.35)
     r.tick()
     assert r.sup.state == State.LANDING and "link dead" in r.sup.land_reason
+
+
+def test_lost_param_replies_are_asked_for_again_then_give_up():
+    """Seen in SITL: one burst of reads at connect lost some replies, so preflight never passed."""
+    from flight.sim import Sim
+    from flight.supervisor import Supervisor
+
+    sim = Sim()
+    asked = []
+    real = sim.link.request_params
+    sim.link.request_params = lambda names: (asked.append(list(names)), real(names))
+    sup = Supervisor(sim.link, sim.cfg, sim.clock, param_names=["FS_GCS_ENABLE", "NOT_ON_THIS_FIRMWARE"],
+                     param_check=lambda live: [] if live else None)
+    sim.supervisor = sup
+    sim.run(60.0)
+    assert asked[0] == ["FS_GCS_ENABLE", "NOT_ON_THIS_FIRMWARE"]
+    assert all(a == ["NOT_ON_THIS_FIRMWARE"] for a in asked[1:])  # only what's missing
+    assert len(asked) == 1 + Supervisor.PARAM_RETRIES  # bounded

@@ -38,6 +38,8 @@ FENCE_ENABLE,1
 FENCE_TYPE,1
 # FENCE_ALT_MAX: live 100 -> 2. A low ceiling for tests, above the supervisor's 1.5 m test ceiling and at the tether's length.
 FENCE_ALT_MAX,2
+# FENCE_MARGIN: live 2 -> 1. Avoidance stops climbs at FENCE_ALT_MAX minus this. The default 2 with a 2 m fence leaves 0 m, so AltHold would never climb (found in SITL 4.7.3). 1 is the minimum, giving a 1.0 m hard stop.
+FENCE_MARGIN,1
 # FENCE_ACTION: live 1 -> 2. Fence breach = always Land.
 FENCE_ACTION,2
 # LAND_SPD_MS: live 0.5 -> 0.35. Slow final descent in LAND, 0.35 m/s (old LAND_SPEED 35 cm/s; 4.7's LAND_SPD_MS is in m/s).

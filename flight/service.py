@@ -300,7 +300,7 @@ def main(argv=None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 
     from .link import MavLink
-    from .params.safety import load_safety_list
+    from .params.safety import load_safety_list, request_names
     from .transport import InProcessTransport, UdpTransport
 
     step_extra = None
@@ -327,7 +327,7 @@ def main(argv=None) -> None:
             golden = parse_param_file(golden_file)
     from .params.check import compare
     link = MavLink(transport, DEFAULT, monotonic)
-    sup = Supervisor(link, DEFAULT, monotonic, param_names=[s.name for s in safety],
+    sup = Supervisor(link, DEFAULT, monotonic, param_names=request_names(safety),
                      param_check=lambda live: compare(live, golden, safety))
     svc = FlightService(sup, link, DEFAULT, state_file=args.state_file, step_extra=step_extra).start()
     print(f"flight service on http://{svc.address[0]}:{svc.address[1]}  (token in {svc.state_file})")

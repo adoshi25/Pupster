@@ -89,6 +89,7 @@ class Supervisor:
         cfg.validate()
         self.link, self.cfg, self.clock = link, cfg, clock
         self.param_check, self.param_names = param_check, tuple(param_names)
+        self._param_retries, self._param_last_ask = 0, float("-inf")
         self.lock = threading.RLock()
         self.state = State.DISCONNECTED
         self.state_since = clock()
@@ -280,6 +281,7 @@ class Supervisor:
                 fn()
         if self.param_names and hasattr(self.link, "request_params"):
             self.link.request_params(self.param_names)
+        self._param_retries, self._param_last_ask = 0, self.clock()
         self._connected_once = True
 
     def _tick_connected(self, t: Telemetry, now: float) -> None:
@@ -493,10 +495,30 @@ class Supervisor:
             return []
         return [a for _, a in self._ground_alts]
 
+    PARAM_RETRY_S, PARAM_RETRIES = 2.0, 10
+
     def _update_params(self) -> None:
         if self.param_check is not None:
             params = getattr(self.link, "params", {})
             self.param_differences = self.param_check(dict(params))
+            self._retry_param_reads(params)
+
+    def _retry_param_reads(self, params) -> None:
+        """Re-ask for safety params that never arrived (a lost reply would block every hop). Reads only.
+
+        Names this firmware doesn't have (the other half of an old/4.7 rename pair) never
+        arrive, so retries stop after PARAM_RETRIES rounds.
+        """
+        if not self.param_names or not hasattr(self.link, "request_params"):
+            return
+        now = self.clock()
+        if self._param_retries >= self.PARAM_RETRIES or now - self._param_last_ask < self.PARAM_RETRY_S:
+            return
+        missing = [n for n in self.param_names if n not in params]
+        if missing:
+            self._param_retries += 1
+            self._param_last_ask = now
+            self.link.request_params(missing)
 
     def _lost(self, t: Telemetry) -> bool:
         if t.heartbeat_age is None or t.heartbeat_age > DISCONNECT_AFTER_S:

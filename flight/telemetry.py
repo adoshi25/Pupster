@@ -86,6 +86,7 @@ class Telemetry:
     ekf_flags: Optional[int] = None
     ekf_age: Optional[float] = None
     baro_healthy: Optional[bool] = None
+    prearm_ok: Optional[bool] = None  # SYS_STATUS PREARM_CHECK bit (None: not reported)
     sys_status_age: Optional[float] = None
 
     gps_fix_type: Optional[int] = None
