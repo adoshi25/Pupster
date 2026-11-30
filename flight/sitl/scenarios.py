@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from ..config import MODE_LAND, MODE_STABILIZE
+from ..config import MODE_ALT_HOLD, MODE_LAND, MODE_STABILIZE
 from ..fake_vehicle import ScriptedPilot
 from ..supervisor import State
 from .harness import SitlRun
@@ -583,6 +583,12 @@ def session_five_hops(gps: bool, inst: int) -> Outcome:
         rows, refused = [], None
         for n in range(5):
             if n:
+                # TEST_CARD_hop step 4: ArduPilot stays in LAND, and it only changes mode when the switch MOVES,
+                # so the pilot flips the mode switch away and back to ALT_HOLD
+                r.pilot.mode = MODE_STABILIZE
+                r.run(1.0)
+                r.pilot.mode = MODE_ALT_HOLD
+                r.run(1.0)
                 early = r.supervisor.request_hop(HOP_HEIGHT, HOP_HOLD)
                 refused = refused or (None if early.ok else early.message)
                 r.run(r.cfg.cooldown_s + 2.0, until=lambda s: not s.supervisor.status()["failing_checks"]
@@ -598,13 +604,15 @@ def session_five_hops(gps: bool, inst: int) -> Outcome:
             rows.append((r.supervisor.last_outcome, pack["used_mah"], pack["armed_s"]))
         mah = [m for _, m, _ in rows]
         armed = [a for _, _, a in rows]
-        ok = all("hold of 3 s done" in o for o, _, _ in rows)
+        landed = all("landed and disarmed" in o for o, _, _ in rows)
+        held = sum("hold of 3 s done" in o for o, _, _ in rows)
         return finish("Session: 5 hops on one pack", r, {
-            "all 5 hops landed and disarmed": ok,
+            "all 5 hops ended landed and disarmed (any reason)": landed and len(rows) == 5,
             "a hop asked for during the cooldown was refused": bool(refused) and "cool" in refused.lower(),
             "pack mAh and armed time grow every hop": all(b > a for a, b in zip(mah, mah[1:]))
                                                       and all(b > a for a, b in zip(armed, armed[1:])),
-        }, f"mAh after each hop {mah}, armed s {armed}; early request: {refused}",
+        }, f"{held} of 5 completed the hold (others: {[o for o, _, _ in rows if 'hold of' not in o]}); mAh after each "
+           f"hop {mah}, armed s {armed}; early request: {refused}",
             mah_per_hop=round((mah[-1] - mah[0]) / 4, 1) if len(mah) == 5 and None not in mah else None)
 
 

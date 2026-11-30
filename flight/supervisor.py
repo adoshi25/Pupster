@@ -88,7 +88,9 @@ class Supervisor:
                  param_names: Sequence[str] = ()) -> None:
         cfg.validate()
         self.link, self.cfg, self.clock = link, cfg, clock
-        self.param_check, self.param_names = param_check, tuple(param_names)
+        self.param_check = param_check
+        # the safety list, plus read-only stick trims and deadzones for the centred-sticks check
+        self.param_names = tuple(param_names) + tuple(n for n in E.stick_param_names() if param_names and n not in param_names)
         self._param_retries, self._param_last_ask = 0, float("-inf")
         self.lock = threading.RLock()
         self.state = State.DISCONNECTED
@@ -488,7 +490,8 @@ class Supervisor:
         worst = max((p for _, p in self._periods), default=None)
         return E.preflight_reasons(t, self.cfg, param_differences=self.param_differences,
                                    ground_altitudes=self._ground_window(t.now), pupper=self.pupper,
-                                   worst_loop_period_s=worst, pack=self.pack(t.now))
+                                   worst_loop_period_s=worst, pack=self.pack(t.now),
+                                   params=dict(getattr(self.link, "params", {})))
 
     def _track_pack(self, t: Telemetry, now: float) -> None:
         used = t.battery_used_mah

@@ -79,6 +79,9 @@ def layout_params(cfg: FlightConfig = DEFAULT) -> Dict[str, float]:
 
 
 DEFAULT_PARAMS.update(layout_params(DEFAULT))
+DEFAULT_PARAMS.update({f"RC{n}_TRIM": 1500.0 for n in range(1, 9)})
+DEFAULT_PARAMS.update({f"RC{n}_DZ": (30.0 if n == 3 else 20.0) for n in range(1, 9)})
+DEFAULT_PARAMS.update({"RCMAP_ROLL": 1, "RCMAP_PITCH": 2, "RCMAP_THROTTLE": 3, "RCMAP_YAW": 4})
 
 
 @dataclass
@@ -403,6 +406,11 @@ class FakeVehicle:
             why = "Arm: Throttle too high"
         elif self.mode == MODE_STABILIZE and not self.throttle_low():
             why = "Arm: Throttle too high"
+        elif any(abs(self.pilot_channels()[ch - 1] - self.params[f"RC{ch}_TRIM"]) > self.params[f"RC{ch}_DZ"]
+                 for ch in (1, 2, 4)):
+            ch = next(c for c in (1, 2, 4) if abs(self.pilot_channels()[c - 1] - self.params[f"RC{c}_TRIM"])
+                      > self.params[f"RC{c}_DZ"])
+            why = f"Arm: {dict([(1, 'Roll'), (2, 'Pitch'), (4, 'Yaw')])[ch]} (RC{ch}) is not neutral"
         elif not self.baro_ok:
             why = "PreArm: Baro not healthy"
         elif self.params.get("BATT_ARM_VOLT", 0) > 0 and self.volts < self.params["BATT_ARM_VOLT"]:

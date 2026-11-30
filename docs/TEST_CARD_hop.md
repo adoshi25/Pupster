@@ -27,7 +27,9 @@ Pack: 5200 mAh 100C 6S. A 3 s hop costs ~90 mAh and ~8 s armed (fake; measure th
 1. Operator asks for the hop. Reply should be "accepted: waiting for the safety pilot ...".
 2. Pilot switches authority ON within 20 s. The supervisor arms, climbs to 0.5 m, holds 3 s, switches to LAND and disarms.
 3. Operator reads `flight_status`: last outcome should be "landed and disarmed (hold of 3 s done)".
-4. Pilot flips the mode switch back to ALT_HOLD before the next hop (the supervisor leaves ArduPilot in LAND).
+4. Pilot centres the roll, pitch and yaw sticks (ArduPilot won't arm otherwise), and flips the mode switch back to ALT_HOLD before the next hop (the supervisor leaves ArduPilot in LAND). ArduPilot
+   only changes mode when the switch moves, so move it away (STABILIZE) and back to ALT_HOLD; `flight_status` must show
+   mode ALT_HOLD, or the next hop is refused ("flight mode is LAND").
 
 ## Abort calls
 - "AUTHORITY": pilot switches authority OFF and flies (supervisor goes PASSIVE, sends nothing more).

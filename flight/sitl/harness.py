@@ -299,6 +299,9 @@ class SitlRun:
             v.events.append((self.clock(), "pilot: kill switch (supervisor asked: down, ArduPilot won't disarm)"))
         if p.kill and not v.armed and sup is not None and sup.pilot_action:
             p.kill = False
+        # briefed: sticks back to centre once disarmed (ArduPilot won't arm otherwise: 'Pitch (RC2) is not neutral')
+        if not v.armed and v.flying_seen:
+            p.roll = p.pitch = p.yaw = 1500
         # after touchdown, throttle stick to minimum so ArduPilot can disarm
         if p.lower_throttle_on_touchdown and v.flying_seen and v.landed and v.armed:
             p.throttle = 1000

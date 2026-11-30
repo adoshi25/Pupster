@@ -619,7 +619,7 @@ def test_lost_param_replies_are_asked_for_again_then_give_up():
                      param_check=lambda live: [] if live else None)
     sim.supervisor = sup
     sim.run(60.0)
-    assert asked[0] == ["FS_GCS_ENABLE", "NOT_ON_THIS_FIRMWARE"]
+    assert asked[0][:2] == ["FS_GCS_ENABLE", "NOT_ON_THIS_FIRMWARE"] and "RC2_TRIM" in asked[0]  # + stick trims
     assert all(a == ["NOT_ON_THIS_FIRMWARE"] for a in asked[1:])  # only what's missing
     assert len(asked) == 1 + Supervisor.PARAM_RETRIES  # bounded
 
@@ -719,3 +719,15 @@ def test_a_stale_motor_stream_is_not_counted():
     r.link.set(motor_pwm=(1950, 1600, 1600, 1600), motor_age=2.0)
     r.tick(1.0)
     assert r.sup.state == State.HOLD
+
+
+def test_off_centre_sticks_refuse_the_hop_before_arming():
+    """SITL, second hop of a session: 'Arm: Pitch (RC2) is not neutral', and the supervisor went to FAULT."""
+    r = Rig()
+    r.link.params.update({"RC2_TRIM": 1513.0, "RC2_DZ": 20.0, "RC1_TRIM": 1519.0, "RC1_DZ": 20.0})
+    r.ready()
+    r.link.set(rc_channels=rc_with(2, 1560))
+    reply = r.sup.request_hop(0.5, 3.0)
+    assert not reply.ok and "pitch (RC2) at 1560 us, centre 1513 +/- 20" in reply.message
+    r.link.set(rc_channels=rc_with(2, 1525))  # inside the deadzone
+    assert r.sup.request_hop(0.5, 3.0).ok

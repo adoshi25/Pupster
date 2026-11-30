@@ -229,6 +229,34 @@ def check_telemetry_fresh(t: Telemetry, max_age: float, heartbeat_max_age: Optio
     return None
 
 
+STICK_NAMES = (("roll", "RCMAP_ROLL", 1), ("pitch", "RCMAP_PITCH", 2), ("yaw", "RCMAP_YAW", 4))
+
+
+def stick_param_names() -> List[str]:
+    """Read-only parameters for check_sticks_centred: the stick map, and each stick channel's trim and deadzone."""
+    out = [m for _, m, _ in STICK_NAMES]
+    for ch in range(1, 9):
+        out += [f"RC{ch}_TRIM", f"RC{ch}_DZ"]
+    return out
+
+
+def check_sticks_centred(t: Telemetry, params: dict) -> Reason:
+    """ArduPilot refuses to arm unless roll, pitch and yaw are inside their deadzone around trim
+    (AP_Arming rc_arm_checks: "Pitch (RC2) is not neutral"). Seen in SITL on a second hop: the arm failed
+    and the supervisor went to FAULT. Channels whose trim or deadzone hasn't been read are skipped."""
+    off = []
+    for name, rcmap, default in STICK_NAMES:
+        ch = int(params.get(rcmap, default))
+        trim, dz, pwm = params.get(f"RC{ch}_TRIM"), params.get(f"RC{ch}_DZ"), t.rc(ch)
+        if trim is None or dz is None or pwm is None:
+            continue
+        if abs(pwm - trim) > dz:
+            off.append(f"{name} (RC{ch}) at {pwm} us, centre {trim:g} +/- {dz:g}")
+    if off:
+        return ("the pilot's sticks must be centred or ArduPilot refuses to arm: " + "; ".join(off))
+    return None
+
+
 def check_prearm(t: Telemetry) -> Reason:
     """ArduPilot's own pre-arm checks (SYS_STATUS PREARM_CHECK). Seen in SITL: arming early after boot
     fails with "Accels inconsistent"; asking for authority then would end in FAULT, so wait here."""
@@ -239,7 +267,8 @@ def check_prearm(t: Telemetry) -> Reason:
 
 def preflight_reasons(t: Telemetry, cfg: FlightConfig, *, param_differences: Optional[Sequence[str]],
                       ground_altitudes: Sequence[float], pupper: Optional[PupperReport],
-                      worst_loop_period_s: Optional[float], pack: Optional[PackState] = None) -> List[str]:
+                      worst_loop_period_s: Optional[float], pack: Optional[PackState] = None,
+                      params: Optional[dict] = None) -> List[str]:
     """Every preflight check that fails, in a fixed order. Empty list = clear to ask for authority.
 
     The authority switch is checked separately (it must be turned on freshly,
@@ -259,6 +288,7 @@ def preflight_reasons(t: Telemetry, cfg: FlightConfig, *, param_differences: Opt
         check_rc_link(t, cfg),
         check_kill_switch(t, cfg),
         check_prearm(t),
+        check_sticks_centred(t, params or {}),
         check_mode_althold(t, cfg),
         check_disarmed(t, cfg),
         check_pupper(pupper, t.now, cfg),
