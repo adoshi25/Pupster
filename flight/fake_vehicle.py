@@ -38,7 +38,7 @@ MODE_SWITCH_PWM = {MODE_STABILIZE: 1100, MODE_ALT_HOLD: 1425, MODE_LAND: 1900}  
 DEFAULT_PARAMS: Dict[str, float] = {
     "SYSID_THISMAV": 1, "SYSID_MYGCS": 255,
     "RC_OVERRIDE_TIME": 1.0,  # proposal; ArduPilot default 3.0
-    "FS_GCS_ENABLE": 5, "FS_GCS_TIMEOUT": 2.0,  # proposal; ArduPilot default timeout 5 s
+    "FS_GCS_ENABLE": 5, "FS_GCS_TIMEOUT": 2.0, "FS_OPTIONS": 0,  # proposal; ArduPilot default timeout 5 s
     "FS_THR_ENABLE": 3, "RC_FS_TIMEOUT": 1.0,
     "THR_DZ": 100, "PILOT_SPEED_UP": 250, "PILOT_SPEED_DN": 0,  # cm/s; DN 0 = use UP
     "LAND_SPEED": 35,  # cm/s (LAND_SPD_MS on 4.7)
@@ -445,6 +445,10 @@ class FakeVehicle:
             self.log("GCS Failsafe")
             if self.landed or (self.mode == MODE_STABILIZE and self.throttle_low()):
                 self.disarm("GCS failsafe while landed")
+            elif int(self.params.get("FS_OPTIONS", 16)) & 16 and self.mode in (MODE_STABILIZE, MODE_ALT_HOLD):
+                # events.cpp: FS_OPTIONS bit 4 (the 4.7.3 default, 16) = "Continuing Pilot Control" in
+                # pilot-controlled modes. Found in SITL: with it set, nothing lands the drone.
+                self.log("GCS Failsafe - Continuing Pilot Control")
             elif self.params["FS_GCS_ENABLE"] == 5:
                 self.set_mode(MODE_LAND, "GCS failsafe")
         # Radio failsafe: https://ardupilot.org/copter/docs/radio-failsafe.html (A21, A25)

@@ -38,6 +38,8 @@ FENCE_ENABLE,1
 FENCE_TYPE,1
 # FENCE_ALT_MAX: live 100 -> 2. A low ceiling for tests, above the supervisor's 1.5 m test ceiling and at the tether's length.
 FENCE_ALT_MAX,2
+# FS_OPTIONS: live 16 -> 0. The 4.7.3 default is 16, "continue if in pilot controlled modes on GCS failsafe". AltHold counts as pilot controlled, so with 16 a dead supervisor never makes ArduPilot land (seen in SITL - "GCS Failsafe - Continuing Pilot Control"). 0 makes the GCS failsafe land.
+FS_OPTIONS,0
 # FENCE_MARGIN: live 2 -> 1. Avoidance stops climbs at FENCE_ALT_MAX minus this. The default 2 with a 2 m fence leaves 0 m, so AltHold would never climb (found in SITL 4.7.3). 1 is the minimum, giving a 1.0 m hard stop.
 FENCE_MARGIN,1
 # FENCE_ACTION: live 1 -> 2. Fence breach = always Land.

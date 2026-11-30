@@ -328,3 +328,14 @@ def test_fence_avoidance_stops_climb_at_alt_max_minus_margin():
     arm(sim)
     gcs(sim, 10.0, throttle=1800)
     assert 0.8 < sim.vehicle.max_z < 1.15 and not sim.vehicle.fence_breached
+
+
+def test_gcs_failsafe_continues_in_althold_with_fs_options_16():
+    """ArduCopter 4.7.3 default FS_OPTIONS=16 (seen in SITL): the GCS failsafe doesn't land in AltHold."""
+    for opts, lands in ((16, False), (0, True)):
+        sim = Sim(pilot=ScriptedPilot(authority=True), params={"FS_OPTIONS": opts})
+        arm(sim)
+        gcs(sim, 3.0, throttle=1660)
+        sim.kill_supervisor()
+        sim.run(4.0)
+        assert sim.vehicle.gcs_failsafe and (sim.vehicle.mode == MODE_LAND) == lands, opts

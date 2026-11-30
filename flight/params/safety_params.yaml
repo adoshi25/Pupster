@@ -144,6 +144,11 @@
   reason: A low ceiling for tests, above the supervisor's 1.5 m test ceiling and at the tether's length.
   doc: https://ardupilot.org/copter/docs/common-ac2_simple_geofence.html
   verify: Verify the name for the installed version.
+- name: FS_OPTIONS
+  value: 0
+  reason: The 4.7.3 default is 16, "continue if in pilot controlled modes on GCS failsafe". AltHold counts as pilot controlled, so with 16 a dead supervisor never makes ArduPilot land (seen in SITL - "GCS Failsafe - Continuing Pilot Control"). 0 makes the GCS failsafe land.
+  doc: https://ardupilot.org/copter/docs/parameters.html#fs-options-failsafe-options-bitmask
+  verify: Verify the name for the installed version. Bit 4 (value 16) must be clear.
 - name: FENCE_MARGIN
   value: 1.0
   reason: Avoidance stops climbs at FENCE_ALT_MAX minus this. The default 2 with a 2 m fence leaves 0 m, so AltHold would never climb (found in SITL 4.7.3). 1 is the minimum, giving a 1.0 m hard stop.
