@@ -377,6 +377,22 @@ def wind_drift_uncorrected(gps: bool, inst: int) -> Outcome:
         return finish("Wind drift, the pilot doesn't correct", r, checks, summary)
 
 
+def lossy_link(gps: bool, inst: int) -> Outcome:
+    """10% of the supervisor's reads and writes lost at random for the whole hop (a busy Pi, a bad USB lead).
+    It may land early (the safe direction), but must not do anything else wrong."""
+    with SitlRun(gps, instance=inst) as r:
+        start(r)
+        r.sniffer.loss_in = r.sniffer.loss_out = 0.10
+        hop_and_hand_over(r)
+        r.run(60, until=lambda s: s.supervisor.state in (State.LANDED, State.FAULT, State.PASSIVE)
+              and not s.vehicle.armed)
+        r.sniffer.loss_in = r.sniffer.loss_out = 0.0
+        outcome = r.supervisor.last_outcome
+        return finish("10% of link traffic lost", r, {
+            "ended LANDED (hold done, or an early landing)": r.supervisor.state == State.LANDED,
+        }, f"{outcome}", completed_hold="hold of 3 s done" in outcome)
+
+
 def gps_glitch(gps: bool, inst: int) -> Outcome:
     """GPS jumps 20 m north in the hold (SIM_GPS1_GLTCH_X, in degrees of latitude). AltHold doesn't steer by GPS, so the drone shouldn't move;
     the supervisor's drift check reads the raw GPS and may land (the safe direction)."""
@@ -625,7 +641,7 @@ session_five_hops.slow = True  # not in the default run: python -m flight.sitl.s
 SCENARIOS: List[Callable[[bool, int], Outcome]] = [
     full_hop, supervisor_killed, telemetry_freeze, authority_off, mode_changed, low_battery, climb_timeout,
     altitude_ceiling, radio_loss, baro_bad, baro_frozen, robot_server_crash, wind_pilot_corrects, wind_drift_uncorrected,
-    gps_glitch, gps_lost, motor_weak, loop_stall, service_hop, stop_during_hop, session_five_hops,
+    lossy_link, gps_glitch, gps_lost, motor_weak, loop_stall, service_hop, stop_during_hop, session_five_hops,
 ]
 
 

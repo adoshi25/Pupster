@@ -76,15 +76,23 @@ class Sniffer:
         self.rx.robust_parsing = True
         self.sent: List[Tuple[float, object]] = []
         self.drop_incoming = False
+        self.loss_in = 0.0  # fraction of incoming reads dropped at random (a lossy link)
+        self.loss_out = 0.0  # fraction of outgoing writes dropped at random
+        import random
+        self._rng = random.Random(7)
 
     def write(self, data: bytes) -> None:
         for m in self.rx.parse_buffer(bytes(data)) or []:
             if m.get_type() != "BAD_DATA":
                 self.sent.append((self.clock(), m))
+        if self.loss_out and self._rng.random() < self.loss_out:
+            return
         self.inner.write(data)
 
     def read(self) -> bytes:
         data = self.inner.read()
+        if self.loss_in and data and self._rng.random() < self.loss_in:
+            return b""
         return b"" if self.drop_incoming else data
 
     def close(self) -> None:

@@ -146,3 +146,9 @@ The student decided the read-only steps can go ahead with props on, because the 
 - The pack now lies flat under Pupper's belly, held by 3M VHB tape. It runs from where the head starts to where the back curves. When Pupper sits, the pack touches the table. XT90 at the rear, near the ground.
 - Ovonic 6S 5200 mAh, 100C (150C burst), 140 × 55 × 43 mm, 732 g, XT90/AS150.
 - Open items (see HANDOFF.md section 7, step 1): a standing flight pose with more than 43 mm under the belly; leg relax would crush the pack; total flying weight still needed.
+
+## 2026-11-30, overnight (no hardware, no lab)
+Software and SITL only; nothing touched the board. Summary and next steps in the top-level HANDOFF.md;
+the reasoning in DECISIONS (D-baro-1, D-land-1, D-motor-1, D-hold-1, D-sticks-1, D-climb-1, D-arm-1).
+For the next bench session: `docs/NEXT_LAB_SESSION.md`. Found from the lab-1 dump: `RC5_OPTION` 153
+(an arm/disarm switch on ch5), which the old proposal would have put under the mode switch.

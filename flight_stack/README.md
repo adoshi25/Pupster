@@ -3,10 +3,11 @@
 The supervisor that turns Gemini's flight requests ("hop 0.5 m, hold 3 s") into bounded, pilot-supervised
 actions on an ArduPilot flight controller over MAVLink. See `../context/DESIGN.md` for the design.
 
-> **Nothing here has touched hardware.** Every test and demo runs against `flight/fake_vehicle.py`, a
-> behavioural stand-in for ArduCopter. It is **not** a physics simulator and **not** ArduPilot SITL. It
-> copies the ArduPilot behaviour listed in `../ASSUMPTIONS.md`, and every line of that list has to be
-> checked in SITL and on the bench before a flight.
+> **Nothing has flown, and nothing has been written to a flight controller.** The fast tests run against
+> `flight/fake_vehicle.py`, a behavioural stand-in for ArduCopter (not a physics simulator). The end-to-end
+> runs in `flight/sitl/` use real ArduCopter 4.7.3 code in SITL, which is where most of the real findings came
+> from (`RESULTS_SITL.md`, `PROBES_SITL.md`). The only hardware contact so far is read-only (lab 1:
+> inventory and a parameter dump). `../ASSUMPTIONS.md` lists what we believe about ArduPilot and how it was checked.
 
 ## Setup (once)
 ```sh
@@ -19,7 +20,11 @@ python3 -m venv .venv
 ```sh
 .venv/bin/python -m pytest -q flight/tests        # ~10 s, no hardware, no network beyond 127.0.0.1
 .venv/bin/python -m flight.scenarios              # re-runs the end-to-end scenarios and rewrites RESULTS.md
+PYTHONPATH=. .venv/bin/python -m flight.sitl.scenarios   # real ArduPilot SITL, ~15 min, rewrites RESULTS_SITL.md
+PYTHONPATH=. .venv/bin/python -m flight.sitl.probes      # single ArduPilot behaviours, rewrites PROBES_SITL.md
+.venv/bin/python -m flight.tools.flight_log <log>.BIN    # offline report from a real flight's dataflash log
 ```
+SITL needs the ArduCopter binary (`../ardupilot/build/sitl/bin/arducopter`, or `$ARDUPILOT_SITL`).
 
 ## Demos
 ```sh
@@ -67,13 +72,16 @@ Each command prints its checklist before opening the port:
 | `flight/service.py` | local JSON API + `FlightClient` |
 | `flight/fake_vehicle.py` | the ArduCopter stand-in (tests only) |
 | `flight/sim.py`, `flight/scenarios.py` | simulated-time wiring and the end-to-end scenarios |
-| `flight/params/` | `safety_params.yaml`, `check.py` (golden-file comparison, .param/.parm parsing) |
+| `flight/params/` | `safety_params.yaml`, `check.py` (golden-file comparison, .param/.parm parsing), `propose.py`, `channels.py` (switch layout check and remap) |
+| `flight/sitl/` | SITL harness, scenarios and probes against real ArduCopter code; `params.py` is the only parameter-write code and refuses anything but our own SITL |
+| `flight/tools/flight_log.py` | offline dataflash log report (hover throttle, current, sag, altitude-vs-climb gap, vibration) |
 | `flight/hw/inventory.py` | read-only firmware/sensor inventory (never run against hardware by Claude) |
 | `flight/hw/param_dump.py` | read-only parameter dump (PARAM_REQUEST_LIST/READ only) |
 | `flight/hw/rc_listen.py` | read-only RC channel listener for mapping the transmitter switches |
 | `flight/hw/serial_transport.py` | USB serial transport; refuses without an explicit hardware mode, prints the checklist |
 | `integration/` | patches against the course repo, for TA review (order in integration/README.md) |
-| `RESULTS.md` | end-to-end results table |
+| `RESULTS.md`, `RESULTS_SITL.md`, `PROBES_SITL.md` | results: fake vehicle, SITL scenarios, SITL probes |
+| `docs/` | test cards, `NEXT_LAB_SESSION.md` runbook, `pack_under_pupper.md` |
 
 ## Safety properties the code enforces (and tests check)
 - The link refuses an override on any channel but 3 (4 only if `allow_yaw_override`), and refuses
@@ -84,3 +92,8 @@ Each command prints its checklist before opening the port:
   PASSIVE.
 - Authority off, or a mode change it didn't make → PASSIVE: one release, then nothing more that flight.
 - Flight termination exists only behind an explicit keyword argument, and nothing calls it.
+- In flight it lands on: stale telemetry, EKF or barometer health, altitude that stops following the vertical
+  speed (a stuck barometer), altitude limits, tilt, vertical speed, battery, GPS drift (when GPS is healthy),
+  the radio, a motor pinned at full output, Pupper's report, and its own loop overrunning.
+- Overrides are spaced 0.35 s apart so ArduPilot's own radio failsafe still sees a lost receiver (D-radio-1).
+- If it is down in LAND but ArduPilot won't disarm, it asks the pilot for the kill switch (`pilot_action`).
