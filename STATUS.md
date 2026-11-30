@@ -135,3 +135,9 @@ The student decided the read-only steps can go ahead with props on, because the 
   - The receiver is powered from the battery, and works (SERIAL2 = RC input). ch3 throttle low at 1031, the other sticks centred, ch5 and ch6 low (ch6 = FLTMODE_CH, slot 1 = Stabilize).
   - RSSI 255 means "unknown", so it isn't clear whether the transmitter was linked or the receiver was sending held values. Asked the student.
   - GPS still not detected with the battery in, although SERIAL5 is set to GPS. Either none is fitted or it isn't wired to that port. Asked the student.
+
+### GPS check (FC on the laptop's USB, battery unplugged, props off)
+- Port /dev/cu.usbmodem101, nothing else had it open. Ran `python -m flight.hw.inventory --props-off-battery-unplugged` with the student's OK.
+- ArduPilot 4.7.3, board 1417. Sensors found: gyro, accel, compass, baro, gps. RC receiver not found (it is fed from the battery, so expected with USB only).
+- GPS detected on the GPS socket (UART5 / SERIAL5): fix type 1 (no fix), 0 satellites. Indoors, so no fix is expected. Needs a sky view to confirm it gets a 3D fix.
+- 4 whitelisted read requests sent, nothing written. Port closed afterwards.
