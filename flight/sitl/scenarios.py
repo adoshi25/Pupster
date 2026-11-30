@@ -496,7 +496,7 @@ class ServiceOnSitl:
     """flight.service's own loop thread drives the supervisor (as on the Pi); FlightClient talks to it over HTTP,
     and Pupper's readiness is reported over HTTP every 0.5 s, as part7_flight does."""
 
-    def __init__(self, r: SitlRun) -> None:
+    def __init__(self, r: SitlRun, report_pupper: bool = True) -> None:
         import tempfile
         from ..service import FlightClient, FlightService
         self.r = r
@@ -505,7 +505,7 @@ class ServiceOnSitl:
         self.svc = FlightService(r.supervisor, r.link, r.cfg.with_(service_port=0), state_file=self.state_file).start()
         self.client = FlightClient(self.state_file)
         self.states: List[str] = []
-        self._last_report = 0.0
+        self._last_report = 0.0 if report_pupper else float("inf")
         r.observers.append(self._observe)
 
     def _observe(self, s: SitlRun) -> None:
@@ -544,6 +544,71 @@ def service_hop(gps: bool, inst: int) -> Outcome:
             "landed and disarmed after the hold": "hold of 3 s done" in status.get("last_outcome", ""),
         }, f"states {' -> '.join(states)}; {status.get('last_outcome')}; worst loop gap in the last second "
            f"{worst if worst is None else round(worst, 3)} s", service_states=states)
+
+
+def _robot_dir() -> Path:
+    here = Path(__file__).resolve().parents[3]
+    for cand in (here / "gemini_pupper_work" / "robot", here / "robot"):
+        if (cand / "flight_guard.py").exists():
+            return cand
+    raise FileNotFoundError("the course repo's robot/ directory not found next to flight_stack")
+
+
+def gemini_hop(gps: bool, inst: int) -> Outcome:
+    """Gemini's own tools against SITL: part7_flight's `hop` (with its Pupper preflight and its reporter task) and
+    `flight_status`, on the course desk-test robot (fake ROS), through flight.service over HTTP. Pupper's readiness
+    comes only from part7's reporter, so its timing against the real supervisor is what's tested."""
+    import asyncio
+    import sys as _sys
+    _sys.path.insert(0, str(_robot_dir()))
+    import test_tools as T  # installs the fake ROS and loads lab/ (part7_flight included)
+    import part7_flight as flight
+
+    async def battery():
+        return 19.5, ""
+    flight.set_pupper_battery_reader(battery)
+    with SitlRun(gps, instance=inst) as r:
+        start(r)
+        r.pupper_reports = False
+        svc = ServiceOnSitl(r, report_pupper=False)
+        reports = [0]
+        real_report = svc.client.report_pupper
+
+        def counted(ok, reason=""):
+            reports[0] += 1
+            return real_report(ok, reason)
+        svc.client.report_pupper = counted
+        flight.set_flight_client(svc.client)
+        rig = T.Rig()
+        rig.robot.controllers[flight.FLIGHT_POSE_CONTROLLER] = "active"
+        rig.robot.controllers[T.LOCOMOTION_CONTROLLER] = "inactive"
+        rig.imu(tilt_deg=2)
+
+        async def main():
+            hop = await T.tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 3})
+            r.pilot.at(r.clock() + 2.0, "authority ON", lambda p: setattr(p, "authority", True))
+            end = r.clock() + 60
+            while r.clock() < end and not (r.supervisor.state == State.LANDED and not r.vehicle.armed):
+                r.step()
+                rig.imu(tilt_deg=2, seconds=0.02)  # Pupper keeps standing still
+                await asyncio.sleep(0)
+            status = await T.tools.call(rig.ts, "flight_status", {})
+            return hop, status
+        try:
+            hop, status = asyncio.run(main())
+            states = list(svc.states)
+        finally:
+            svc.close()
+            rig.close()
+        return finish("Gemini's hop and flight_status tools (part7) over HTTP", r, {
+            "hop tool accepted: waiting for the safety pilot": hop.ok and "waiting for the safety pilot" in hop.message,
+            "part7's reporter kept the supervisor fed (hop finished)": "hold of 3 s done" in r.supervisor.last_outcome,
+            "flight_status reads the outcome": status.ok and "hold of 3 s done" in status.message,
+        }, f"hop: {hop.message[:60]}...; {reports[0]} Pupper reports; states {' -> '.join(states)}; "
+           f"flight_status: {status.message[:90]}...", pupper_reports=reports[0])
+
+
+gemini_hop.gps_settings = (False,)
 
 
 def _flight_guard():
@@ -641,7 +706,7 @@ session_five_hops.slow = True  # not in the default run: python -m flight.sitl.s
 SCENARIOS: List[Callable[[bool, int], Outcome]] = [
     full_hop, supervisor_killed, telemetry_freeze, authority_off, mode_changed, low_battery, climb_timeout,
     altitude_ceiling, radio_loss, baro_bad, baro_frozen, robot_server_crash, wind_pilot_corrects, wind_drift_uncorrected,
-    lossy_link, gps_glitch, gps_lost, motor_weak, loop_stall, service_hop, stop_during_hop, session_five_hops,
+    lossy_link, gps_glitch, gps_lost, motor_weak, loop_stall, service_hop, gemini_hop, stop_during_hop, session_five_hops,
 ]
 
 
