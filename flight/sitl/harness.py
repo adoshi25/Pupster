@@ -15,6 +15,7 @@ SitlRun mirrors flight.sim.Sim closely enough for the scenarios:
 
 from __future__ import annotations
 
+import os
 import math
 import socket
 import struct
@@ -51,11 +52,33 @@ SITL_OVERRIDES = {
 }
 
 
+# The real board (flight/params/golden.parm, exported 2026-11-30): SITL flies with its values for everything that
+# changes how a hop behaves. Hardware-only settings (orientation, compass calibration, serial ports, GPS driver
+# options, battery pins) are left out: they have no meaning in SITL. SITL_BOARD=0 goes back to the proposal list.
+GOLDEN = Path(__file__).resolve().parents[1] / "params" / "golden.parm"
+BOARD_BEHAVIOUR_PREFIXES = ("PILOT_", "FS_", "FLTMODE", "LOIT_", "LAND_", "FENCE_", "RC_FS", "RC_OVERRIDE",
+                            "DISARM_DELAY", "THR_DZ", "ATC_ANGLE_MAX", "COMPASS_ENABLE", "ARMING_SKIPCHK",
+                            "SYSID_MYGCS", "EK3_SRC1_", "MOT_SPIN_", "MOT_SPOOL")
+BOARD_BEHAVIOUR_NAMES = {"BATT_ARM_VOLT", "BATT_ARM_MAH", "BATT_LOW_VOLT", "BATT_CRT_VOLT", "BATT_LOW_MAH",
+                         "BATT_CRT_MAH", "BATT_FS_LOW_ACT", "BATT_FS_CRT_ACT", "BATT_LOW_TIMER", "BATT_CAPACITY",
+                         *(f"RC{c}_OPTION" for c in range(1, 17)),
+                         *(f"RC{c}_{k}" for c in (1, 2, 4) for k in ("TRIM", "DZ"))}
+
+
+def board_behaviour(path: Path = GOLDEN) -> Dict[str, float]:
+    if os.environ.get("SITL_BOARD", "1") == "0" or not path.exists():
+        return {}
+    board = parse_param_file(path)
+    return {k: v for k, v in board.items() if k in BOARD_BEHAVIOUR_NAMES or k.startswith(BOARD_BEHAVIOUR_PREFIXES)}
+
+
 def safety_defaults(sitl_defaults_parm: Path, gps: bool) -> Dict[str, float]:
-    """The safety list applied to SITL's own defaults, in SITL's parameter names, plus SITL overrides."""
+    """The safety list applied to SITL's own defaults, in SITL's parameter names, then the real board's
+    behaviour settings (golden.parm), then SITL overrides."""
     live = parse_param_file(sitl_defaults_parm)
     changes, _ = proposals(live, load_safety_list())
     out = {name: want for name, _old, want, _p in changes}
+    out.update(board_behaviour())
     out.update(SITL_OVERRIDES)
     if not gps:
         out.update({"GPS1_TYPE": 0, "SIM_GPS1_ENABLE": 0})

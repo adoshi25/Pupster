@@ -103,6 +103,7 @@ class ScriptedPilot:
     correct_drift: bool = True  # keep the drone over its spot with roll/pitch (the pilot's job without GPS)
     lower_throttle_on_touchdown: bool = True  # after touchdown, stick to minimum so ArduPilot disarms
     events: List[Tuple[float, str, Callable[["ScriptedPilot"], None]]] = field(default_factory=list)
+    other_channels: Dict[int, int] = field(default_factory=lambda: {5: 1000})  # the board's ch5 arm knob (153) at rest
     layout: Optional[Tuple[int, int, int]] = None  # (mode, kill, authority) channels; None = config.py's DEFAULT
 
     def at(self, t: float, what: str, change: Callable[["ScriptedPilot"], None]) -> None:
@@ -116,6 +117,10 @@ class ScriptedPilot:
         ch[mode - 1] = MODE_SWITCH_PWM.get(self.mode, 1500)
         ch[kill - 1] = 2000 if self.kill else 1000
         ch[authority - 1] = 2000 if self.authority else 1000
+        for c, pwm in self.other_channels.items():  # e.g. the board's ch5 arm/disarm knob, resting low
+            if c not in (mode, kill, authority) and c > 4:
+                ch += [1500] * (c - len(ch))
+                ch[c - 1] = pwm
         return ch
 
 
