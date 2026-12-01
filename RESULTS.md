@@ -12,10 +12,10 @@ Every row has to be repeated in SITL and on the bench (PLAN.md steps 13 and 16).
 | Supervisor killed mid-hold | on | PASS | override released after 0.80 s, GCS failsafe LAND after 1.90 s, disarmed on the ground |
 | Telemetry freeze | off | PASS | LANDING after 0.32 s: link dead: attitude (link liveness) is 0.32 s old (limit 0.3 s) |
 | Telemetry freeze | on | PASS | LANDING after 0.32 s: link dead: attitude (link liveness) is 0.32 s old (limit 0.3 s) |
-| Authority switched off mid-hold | off | PASS | PASSIVE (the safety pilot switched authority off (channel 7)); afterwards the supervisor sent only ['HEARTBEAT'] |
-| Authority switched off mid-hold | on | PASS | PASSIVE (the safety pilot switched authority off (channel 7)); afterwards the supervisor sent only ['HEARTBEAT'] |
-| Mode changed by the pilot | off | PASS | PASSIVE: the safety pilot moved the mode switch (channel 5: position 3 -> 1) |
-| Mode changed by the pilot | on | PASS | PASSIVE: the safety pilot moved the mode switch (channel 5: position 3 -> 1) |
+| Authority switched off mid-hold | off | PASS | PASSIVE (the safety pilot switched authority off (channel 8)); afterwards the supervisor sent only ['HEARTBEAT'] |
+| Authority switched off mid-hold | on | PASS | PASSIVE (the safety pilot switched authority off (channel 8)); afterwards the supervisor sent only ['HEARTBEAT'] |
+| Mode changed by the pilot | off | PASS | PASSIVE: the safety pilot moved the mode switch (channel 6: position 3 -> 1) |
+| Mode changed by the pilot | on | PASS | PASSIVE: the safety pilot moved the mode switch (channel 6: position 3 -> 1) |
 | Low battery | off | PASS | LANDING: battery 3.16 V/cell at or below the hard floor 3.3 V/cell |
 | Low battery | on | PASS | LANDING: battery 3.16 V/cell at or below the hard floor 3.3 V/cell |
 | Climb timeout | off | PASS | LANDING: climb timeout: target 0.5 m not reached within 10 s |
@@ -33,11 +33,14 @@ Every row has to be repeated in SITL and on the bench (PLAN.md steps 13 and 16).
 | Robot server / Gemini goes away mid-hop | off | PASS | landed and disarmed (hold of 3 s done) |
 | Robot server / Gemini goes away mid-hop | on | PASS | landed and disarmed (hold of 3 s done) |
 | Wind drift, the pilot corrects | off | PASS | max 0.02 m from takeoff; landed and disarmed (hold of 3 s done) |
-| Wind drift, the pilot corrects | on | PASS | max 0.02 m from takeoff; landed and disarmed (hold of 3 s done) |
+| Wind drift, the pilot corrects | on | PASS | max 0.66 m from takeoff; landed and disarmed (hold of 3 s done) |
 | Wind drift, the pilot doesn't correct | off | PASS | no drift check without GPS; drifted 15.1 m (the pilot and the tether are the only protection) |
 | Wind drift, the pilot doesn't correct | on | PASS | LANDING: drifted 3.3 m from the takeoff point (GPS; limit 3 m) |
+| Hover in LOITER, 2.5 m/s wind, the pilot doesn't correct | off | PASS | refused: refused: preflight checks failed: LOITER needs a healthy GPS (3D fix, 8+ satellites, HDOP <= 2); indoors, select ALT_HOLD |
+| Hover in LOITER, 2.5 m/s wind, the pilot doesn't correct | on | PASS | max 0.53 m, 0.00 m from takeoff, landed and disarmed (hold of 3 s done) |
+| GPS lost while hovering in LOITER | off | PASS | LANDED: pilot took over (flight mode changed to LAND by someone else (supervisor expected LOITER)); the drone is now disarmed |
 
-30 of 30 scenario runs passed.
+33 of 33 scenario runs passed.
 
 Checks on every run: never overrode a channel other than 3, never wrote a parameter, never forced
 arming, ended disarmed on the ground, never above the 1.5 m test ceiling.
