@@ -9,9 +9,10 @@ git apply flight_stack/integration/pupper_battery.patch       # Pupper battery c
 git apply flight_stack/integration/stop_guard.patch           # stop.sh lands the drone first or refuses (robot/flight_guard.py)
 git apply flight_stack/integration/pilot_action.patch         # flight_status reads out the supervisor's pilot_action (D-land-1)
 git apply flight_stack/integration/flight_pose.patch          # flight_pose tool + FLIGHT_POSE state; launch loads flight_pose_controller (FOR TA REVIEW)
+git apply flight_stack/integration/hover.patch                # "Pupper, hover": hop gets into the flight pose itself (FOR TA REVIEW)
 ```
 
-Checks after applying: `python3 lab/test.py robot` (36), `python3 robot/test_flight_tools.py` (51),
+Checks after applying: `python3 lab/test.py robot` (36), `python3 robot/test_flight_tools.py` (55),
 `python3 robot/test_flight_guard.py` (13).
 
 `flight_pose.patch` needs the controller itself built first (it is not a patch: it lives in
