@@ -11,7 +11,8 @@ satellites, good HDOP, fresh). No check ever requires a GPS.
 
 from __future__ import annotations
 
-from typing import Iterable, List, Optional, Sequence
+import math
+from typing import Iterable, List, Optional, Sequence, Tuple
 
 from .config import MODE_ALT_HOLD, MODE_LOITER, FlightConfig, mode_name
 from .telemetry import (EKF_UNINITIALIZED, EKF_ATTITUDE, EKF_POS_VERT_ABS, EKF_VELOCITY_VERT,
@@ -242,6 +243,8 @@ def stick_param_names() -> List[str]:
     out = [m for _, m, _ in STICK_NAMES]
     for ch in range(1, 9):
         out += [f"RC{ch}_TRIM", f"RC{ch}_DZ"]
+    out += [f"RC{ch}_REVERSED" for ch in range(1, 9)]  # the cross's forward direction on the pitch stick (read-only)
+    out += list(CROSS_PARAMS)
     return out + list(MOTOR_PARAMS)  # and the motor output range, for motor_full_pwm (read-only)
 
 
@@ -479,8 +482,11 @@ def check_rc_flight(t: Telemetry, cfg: FlightConfig) -> Reason:
 def inflight_reasons(t: Telemetry, cfg: FlightConfig, *, target_m: float, takeoff_gps: Optional[tuple],
                      pupper: Optional[PupperReport], loop_period_s: Optional[float],
                      pack: Optional[PackState] = None, vertical: Sequence[tuple] = (),
-                     motors_saturated_s: Sequence[float] = (), motor_full_pwm: Optional[int] = None) -> List[str]:
-    """Every in-flight reason to LAND, in priority order. Empty list = keep going."""
+                     motors_saturated_s: Sequence[float] = (), motor_full_pwm: Optional[int] = None,
+                     cross: Optional[tuple] = None) -> List[str]:
+    """Every in-flight reason to LAND, in priority order. Empty list = keep going.
+
+    cross: (start lat/lon, heading rad, distance m) during a cross (D-cross-1), else None."""
     stale = check_link_alive(t, cfg) or check_telemetry_fresh(t, cfg.flight_telemetry_max_age_s,
                                                              cfg.flight_heartbeat_max_age_s)
     if stale:
@@ -495,7 +501,8 @@ def inflight_reasons(t: Telemetry, cfg: FlightConfig, *, target_m: float, takeof
         check_motors(motors_saturated_s, cfg, motor_full_pwm),
         check_vertical_speed(t.climb_mps, cfg),
         check_battery_flight(t, cfg, pack),
-        check_gps_drift(t, takeoff_gps, cfg),
+        # a cross moves on purpose: its line check replaces the drift radius (cross = (start, heading, distance))
+        check_cross_track(t, cfg, *cross) if cross else check_gps_drift(t, takeoff_gps, cfg),
         check_rc_flight(t, cfg),
         check_pupper_flight(pupper),
         check_loop_timing(loop_period_s, cfg),
@@ -531,6 +538,97 @@ def ardupilot_radio_failsafe(t: Telemetry, cfg: FlightConfig) -> bool:
     if t.rc_receiver_healthy is False:
         return True
     return t.radio_failsafe_text_age is not None and t.radio_failsafe_text_age <= 2.0
+
+
+# ============================================================ the cross (D-cross-1)
+CROSS_PARAMS = ("FENCE_ENABLE", "FENCE_ALT_MAX", "FENCE_MARGIN")  # read-only: the fence must leave room for the height
+EARTH_R_M = 6_371_000.0
+
+
+def check_cross_request(distance_m: float, height_m: float, cfg: FlightConfig) -> Reason:
+    """The request itself: crossing enabled, height from the list, distance within bounds."""
+    if not cfg.cross_enabled:
+        return "crossing is not enabled on this flight service (start it with --cross)"
+    if not any(abs(height_m - h) < 1e-6 for h in cfg.cross_heights_m):
+        return f"cross height {height_m:g} m not allowed; allowed: {[float(h) for h in cfg.cross_heights_m]} m"
+    if not (cfg.cross_min_distance_m <= distance_m <= cfg.cross_max_distance_m):
+        return (f"cross distance {distance_m:g} m out of range ({cfg.cross_min_distance_m:g} to "
+                f"{cfg.cross_max_distance_m:g} m)")
+    return None
+
+
+def pitch_forward_pwm(params: dict, cfg: FlightConfig) -> Optional[int]:
+    """The pitch-stick PWM that means 'forward' by cross_pitch_step_pwm, or None if trim/reversal aren't known.
+
+    ArduPilot (RC_Channel::pwm_to_angle) maps a channel's input to reverse_mul x (radio_in - trim), and a negative
+    pitch input is nose down, i.e. forward. Not reversed: below trim is forward; RCn_REVERSED 1: above trim is."""
+    ch = int(params.get("RCMAP_PITCH", cfg.pitch_channel))
+    trim, rev = params.get(f"RC{ch}_TRIM"), params.get(f"RC{ch}_REVERSED")
+    if ch != cfg.pitch_channel or trim is None or rev is None:
+        return None
+    pwm = int(round(trim + (cfg.cross_pitch_step_pwm if int(rev) else -cfg.cross_pitch_step_pwm)))
+    return pwm if cfg.throttle_min_pwm <= pwm <= cfg.throttle_max_pwm else None
+
+
+def cross_preflight_reasons(t: Telemetry, cfg: FlightConfig, params: dict, height_m: float) -> List[str]:
+    """What a cross needs beyond a hop's preflight: LOITER, a healthy GPS, a heading, the pitch stick's direction,
+    and a fence that leaves room above the cruise height (fence avoidance stops climbs at ALT_MAX - MARGIN)."""
+    out = []
+    if t.mode != MODE_LOITER:
+        out.append(f"a cross flies in LOITER only; the safety pilot must select LOITER (now {mode_name(t.mode)})")
+    if not gps_healthy(t, cfg):
+        out.append(f"a cross needs a healthy GPS (3D fix, {cfg.gps_min_satellites}+ satellites, HDOP <= "
+                   f"{cfg.gps_max_hdop:g})")
+    if t.yaw_rad is None:
+        out.append("no heading reported (ATTITUDE.yaw): can't tell which way is forward")
+    ch = int(params.get("RCMAP_PITCH", cfg.pitch_channel))
+    if ch != cfg.pitch_channel:
+        out.append(f"RCMAP_PITCH is {ch} but the flight stack overrides channel {cfg.pitch_channel}")
+    elif pitch_forward_pwm(params, cfg) is None:
+        out.append(f"RC{ch}_TRIM / RC{ch}_REVERSED not read yet: can't tell which pitch direction is forward")
+    if params.get("FENCE_ENABLE") is None:
+        out.append("FENCE_ENABLE not read yet")
+    elif int(params["FENCE_ENABLE"]) == 1:
+        alt_max, margin = params.get("FENCE_ALT_MAX"), params.get("FENCE_MARGIN")
+        if alt_max is None or margin is None:
+            out.append("FENCE_ALT_MAX / FENCE_MARGIN not read yet")
+        elif alt_max - margin < height_m + cfg.cross_fence_clearance_m:
+            out.append(f"the altitude fence stops climbs at {alt_max - margin:g} m (FENCE_ALT_MAX {alt_max:g} - "
+                       f"FENCE_MARGIN {margin:g}); a {height_m:g} m cross needs at least "
+                       f"{height_m + cfg.cross_fence_clearance_m:g} m: raise FENCE_ALT_MAX")
+    return out
+
+
+def cross_progress(t: Telemetry, start: Optional[Tuple[float, float]], heading_rad: Optional[float]
+                   ) -> Optional[Tuple[float, float]]:
+    """(along-track, cross-track) metres from the start point along the heading (clockwise from north; cross-track
+    positive to the right), from GPS. None without a start, heading or position."""
+    if start is None or heading_rad is None or t.gps_lat_deg is None or t.gps_lon_deg is None:
+        return None
+    n = math.radians(t.gps_lat_deg - start[0]) * EARTH_R_M
+    e = math.radians(t.gps_lon_deg - start[1]) * EARTH_R_M * math.cos(math.radians((t.gps_lat_deg + start[0]) / 2))
+    c, s = math.cos(heading_rad), math.sin(heading_rad)
+    return n * c + e * s, -n * s + e * c
+
+
+def check_cross_track(t: Telemetry, cfg: FlightConfig, start: Optional[Tuple[float, float]],
+                      heading_rad: Optional[float], distance_m: float) -> Reason:
+    """In a cross the GPS is required (LOITER needs it too): unhealthy -> LAND. Off the line, past the far side, or
+    behind the start -> LAND (a wrong heading or compass shows up here first)."""
+    if not gps_healthy(t, cfg):
+        return "GPS no longer healthy during a cross"
+    p = cross_progress(t, start, heading_rad)
+    if p is None:
+        return "no position for the cross (start, heading or GPS missing)"
+    along, cross = p
+    if abs(cross) > cfg.cross_track_max_m:
+        return (f"{abs(cross):.1f} m {'right' if cross > 0 else 'left'} of the cross line (limit "
+                f"{cfg.cross_track_max_m:g} m): heading or compass off?")
+    if along > distance_m + cfg.cross_overshoot_m:
+        return f"{along:.1f} m along the line, past the {distance_m:g} m crossing + {cfg.cross_overshoot_m:g} m"
+    if along < -cfg.cross_overshoot_m:
+        return f"{-along:.1f} m behind the start of the cross (limit {cfg.cross_overshoot_m:g} m): flying backwards?"
+    return None
 
 
 def check_hop_request(height_m: float, hold_s: float, cfg: FlightConfig) -> Reason:

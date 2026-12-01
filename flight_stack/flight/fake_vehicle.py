@@ -54,6 +54,7 @@ DEFAULT_PARAMS: Dict[str, float] = {
     "ANGLE_MAX": 2000, "ARMING_CHECK": 1, "COMPASS_ENABLE": 0, "LOG_BITMASK": 176126,
     "FRAME_CLASS": 1, "FRAME_TYPE": 18, "MOT_PWM_TYPE": 5, "LOG_BACKEND_TYPE": 2,  # as on the real board (lab 1)
     "AFS_ENABLE": 0,
+    "LOIT_SPEED": 300,  # cm/s (LOIT_SPEED_MS 3 on 4.7): LOITER's speed at full stick (the cross, D-cross-1)
 }
 
 # Default stream rates (Hz) before anyone asks; EXTENDED_SYS_STATE is off until requested (A18).
@@ -82,6 +83,8 @@ DEFAULT_PARAMS.update(layout_params(DEFAULT))
 DEFAULT_PARAMS.update({f"RC{n}_TRIM": 1500.0 for n in range(1, 9)})
 DEFAULT_PARAMS.update({f"RC{n}_DZ": (30.0 if n == 3 else 20.0) for n in range(1, 9)})
 DEFAULT_PARAMS.update({"RCMAP_ROLL": 1, "RCMAP_PITCH": 2, "RCMAP_THROTTLE": 3, "RCMAP_YAW": 4})
+# The board's radio calibration (golden.parm): RC2_REVERSED 1, so a higher pitch PWM means nose down = forward.
+DEFAULT_PARAMS.update({f"RC{n}_REVERSED": (1 if n == 2 else 0) for n in range(1, 9)})
 
 
 @dataclass
@@ -161,6 +164,8 @@ class FakeVehicle:
         self.x = self.y = 0.0  # true position, m (north, east)
         self.loiter_x = self.loiter_y = 0.0  # where LOITER holds (set when it is selected)
         self.roll = self.pitch = 0.0
+        self.yaw_rad = 0.0  # heading, clockwise from north; tests turn it to check the cross follows the heading
+        self.compass_error_rad = 0.0  # reported heading minus true heading (a bad compass: Pupper's motors, metal)
         self.landed = True
         self.landed_for = 10.0
         self.ground_idle_low_for = 0.0
@@ -587,13 +592,24 @@ class FakeVehicle:
         self.max_z = max(self.max_z, self.z)
         # horizontal: the pilot's sticks (LAND_REPOSITION lets them steer in LAND) plus wind when airborne
         if motors and not self.landed:
-            vx = (self.effective(2) - 1500) / 500.0 * 5.0 + self.wind[0]
-            vy = (self.effective(1) - 1500) / 500.0 * 5.0 + self.wind[1]
+            # sticks in the body frame: forward (pitch, with RC2_REVERSED: 1 = above trim is forward) and right (roll)
+            fwd = self._stick(2) * (1 if int(self.params.get("RC2_REVERSED", 1)) else -1)
+            right = self._stick(1)
+            c, s_ = math.cos(self.yaw_rad), math.sin(self.yaw_rad)
+            vx = (fwd * c - right * s_) * 5.0 + self.wind[0]
+            vy = (fwd * s_ + right * c) * 5.0 + self.wind[1]
             if self.mode in (MODE_LOITER, MODE_LAND) and self.gps_enabled:
                 # LOITER, and LAND with a position estimate, hold position on GPS: lean into the wind and pull
-                # back to the spot (sticks centred; in LAND the sticks reposition it, LAND_REPOSITION)
-                vx = (self.effective(2) - 1500) / 500.0 * 5.0 - 0.8 * (self.x - self.loiter_x)
-                vy = (self.effective(1) - 1500) / 500.0 * 5.0 - 0.8 * (self.y - self.loiter_y)
+                # back to the spot. Stick outside its deadzone: LOITER flies at up to LOIT_SPEED and its target
+                # moves with it (mode_loiter.cpp), so releasing the stick brakes and holds where it is then.
+                speed = self.params.get("LOIT_SPEED", 300) / 100.0
+                dz = self.params.get("RC2_DZ", 20) / 500.0
+                f = math.copysign(max(0.0, abs(fwd) - dz) / (1 - dz), fwd) if fwd else 0.0
+                r = math.copysign(max(0.0, abs(right) - dz) / (1 - dz), right) if right else 0.0
+                if f or r:
+                    self.loiter_x, self.loiter_y = self.x, self.y
+                vx = (f * c - r * s_) * speed - 0.8 * (self.x - self.loiter_x)
+                vy = (f * s_ + r * c) * speed - 0.8 * (self.y - self.loiter_y)
             self.x += vx * dt
             self.y += vy * dt
             self.pitch = math.radians((self.effective(2) - 1500) / 500.0 * 20.0)
@@ -601,6 +617,10 @@ class FakeVehicle:
         else:
             self.roll = self.pitch = 0.0
         self._land_and_disarm(dt)
+
+    def _stick(self, ch: int) -> float:
+        """-1..1 deflection of a stick channel from 1500 (no reversal applied)."""
+        return max(-1.0, min(1.0, (self.effective(ch) - 1500) / 500.0))
 
     def _land_and_disarm(self, dt: float) -> None:
         if not self.armed:
@@ -691,7 +711,7 @@ class FakeVehicle:
             state = mavlink.MAV_STATE_ACTIVE if self.armed else mavlink.MAV_STATE_STANDBY
             m.heartbeat_send(mavlink.MAV_TYPE_QUADROTOR, mavlink.MAV_AUTOPILOT_ARDUPILOTMEGA, base, self.mode, state)
         if self._due("ATTITUDE"):
-            m.attitude_send(boot_ms, self.roll, self.pitch, 0.0, 0.0, 0.0, 0.0)
+            m.attitude_send(boot_ms, self.roll, self.pitch, self.yaw_rad + self.compass_error_rad, 0.0, 0.0, 0.0)
         if self._due("GLOBAL_POSITION_INT"):
             lat, lon = self._latlon() if self.gps_enabled else (0, 0)
             m.global_position_int_send(boot_ms, lat, lon, 0, int(self.ekf_alt * 1000), 0, 0, int(-self.true_vz * 100), 0)

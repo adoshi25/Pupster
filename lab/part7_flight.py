@@ -34,6 +34,10 @@ from tool_registry import Param, tool
 # The heights the supervisor allows (its config: allowed_heights_m). Start with only 0.5 m.
 FLIGHT_HEIGHTS = ["0.5"]
 MAX_HOLD_S = 5.0  # the supervisor's max_hold_s
+# The cross (D-cross-1, flight.service --cross): fly forward over an obstacle, the way Pupper faces. The supervisor
+# checks these again (cross_heights_m, cross_min/max_distance_m); these only shape what Gemini can ask for.
+CROSS_HEIGHTS = ["1.0"]
+CROSS_MIN_M, CROSS_MAX_M = 2.0, 12.0
 # A fixed leg pose held by a simple position controller while armed (DESIGN.md §8). It
 # doesn't exist yet: its name is a placeholder until the TAs pick or write one.
 FLIGHT_POSE_CONTROLLER = "flight_pose_controller"
@@ -43,7 +47,7 @@ FLIGHT_POSE_READY_S = 2.3
 _client = None  # set_flight_client() replaces it (the desk tests use a fake)
 log = logging.getLogger("behaviors")
 REPORT_EVERY_S = 0.5  # the supervisor needs a Pupper report younger than 2 s to arm
-FLIGHT_STATES = {"WAIT_AUTHORITY", "ARMING", "CLIMB", "HOLD", "LANDING", "ARM_TEST"}  # a hop (or the props-off arm test) is under way
+FLIGHT_STATES = {"WAIT_AUTHORITY", "ARMING", "CLIMB", "CRUISE", "HOLD", "LANDING", "ARM_TEST"}  # a hop, cross or arm test is under way
 _reporter = None  # the task that keeps reporting Pupper's readiness during a hop
 
 # Pupper's own battery, read the way robot/server.py's /system/status does: the monorepo script
@@ -187,6 +191,11 @@ def _status_words(s: dict) -> str:
     pack = s.get("pack") or {}
     if pack.get("used_mah") is not None:
         parts.append(f"{pack['used_mah']} of {pack.get('land_mark_mah')} mAh used from this pack")
+    hop = s.get("hop") or {}
+    if hop.get("mission") == "cross":
+        along = hop.get("along_m")
+        parts.append(f"crossing {hop.get('distance_m'):g} m" + ("" if along is None else
+                                                                 f", {along:g} m flown, {hop.get('off_line_m'):+g} m off the line"))
     if s.get("cooldown_s_left"):
         parts.append(f"cooling down, {s['cooldown_s_left']:.0f} s left")
     text = ", ".join(parts) + "."
@@ -220,6 +229,24 @@ async def hop(robot: Robot, height: str, hold_seconds: float) -> Result:
         return Result(False, f"height {height!r} m not allowed; allowed heights: {FLIGHT_HEIGHTS} m")
     if not (0 <= hold_seconds <= MAX_HOLD_S):
         return Result(False, f"hold_seconds {hold_seconds:g} out of range: 0 to {MAX_HOLD_S:g} s")
+    return await _ask_supervisor(robot, lambda client: client.hop(float(height), float(hold_seconds)))
+
+
+async def cross(robot: Robot, distance_m: float, height: str) -> Result:
+    """Ask for one pilot-supervised cross: climb, fly distance_m forward the way Pupper faces, land on the far side.
+    Replies at once: accepted (waiting for the pilot) or refused."""
+    if height not in CROSS_HEIGHTS:
+        return Result(False, f"height {height!r} m not allowed for a cross; allowed: {CROSS_HEIGHTS} m")
+    if not (CROSS_MIN_M <= distance_m <= CROSS_MAX_M):
+        return Result(False, f"distance {distance_m:g} m out of range: {CROSS_MIN_M:g} to {CROSS_MAX_M:g} m")
+    client = flight_client()
+    if client is not None and not hasattr(client, "cross"):
+        return Result(False, "this robot's flight code has no cross yet (update flight_stack)")
+    return await _ask_supervisor(robot, lambda client: client.cross(float(distance_m), float(height)))
+
+
+async def _ask_supervisor(robot: Robot, request) -> Result:
+    """Shared by hop and cross: flight pose, Pupper's preflight, then the supervisor's word, reported verbatim."""
     client = flight_client()
     if client is None:
         return Result(False, "the flight code is not installed on this robot (flight_stack not found); nothing can fly")
@@ -253,7 +280,7 @@ async def hop(robot: Robot, height: str, hold_seconds: float) -> Result:
         if not ok:
             return Result(False, f"{note}refused: Pupper not ready: {why}")
         # (3) the supervisor decides; Gemini hears its reply word for word
-        reply = client.hop(float(height), float(hold_seconds))
+        reply = request(client)
     except (RuntimeError, OSError, ValueError) as e:
         return Result(False, _unavailable(e))
     if reply.get("ok"):
@@ -334,6 +361,25 @@ async def flight_pose_tool(robot: Robot) -> Result:
 )
 async def hop_tool(robot: Robot, height: str, hold_seconds: float) -> Result:
     return await hop(robot, height, hold_seconds)
+
+
+@tool(
+    "cross",
+    "Pupper is attached under a drone. Use this when the user asks Pupper to fly over something, like the"
+    " fountain: a pilot-supervised flight forward over an obstacle. Arm, climb to the height, fly the distance"
+    " straight ahead (the way Pupper is facing now), settle, land on the far side, disarm. Pupper must already be"
+    " facing the obstacle, close to it; use turn and move first. It gets Pupper into its flight pose first if"
+    " needed (about 2 s). Before calling, tell the user what is about to happen, e.g. \"Asking the safety pilot"
+    " to fly me 9 metres over the fountain\"." + FLIGHT_RULES + " The safety pilot must have selected LOITER and"
+    " the GPS must be good, or it is refused. It replies at once: accepted (waiting up to 20 s for the safety"
+    " pilot) or refused with the reason. Never retry a refusal unless the user asks; tell them the reason. Call"
+    " flight_status for the outcome. After it has landed and disarmed, call stand_up before walking again.",
+    distance_m=Param("number", f"How far to fly forward, in metres, {CROSS_MIN_M:g} to {CROSS_MAX_M:g}. The fountain"
+                               " crossing is 9 unless the user says otherwise."),
+    height=Param("string", "Cruise height in metres. Only 1.0 is allowed.", enum=CROSS_HEIGHTS),
+)
+async def cross_tool(robot: Robot, distance_m: float, height: str) -> Result:
+    return await cross(robot, distance_m, height)
 
 
 @tool(

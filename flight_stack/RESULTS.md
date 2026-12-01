@@ -28,19 +28,28 @@ Every row has to be repeated in SITL and on the bench (PLAN.md steps 13 and 16).
 | Barometer dies | on | PASS | LANDING after 0.10 s: barometer reports unhealthy in flight (ArduPilot SYS_STATUS): altitude can't be trusted |
 | Barometer freezes during the climb | off | PASS | LANDING: altitude estimate disagrees with the vertical speed: the climb rate says +0.25 m over 1 s, the altitude moved +0.00 m (limit 0.25 m apart; stuck barometer?). Pilot: if it keeps climbing, take over (true peak 0.32 m) |
 | Barometer freezes during the climb | on | PASS | LANDING: altitude estimate disagrees with the vertical speed: the climb rate says +0.25 m over 1 s, the altitude moved +0.00 m (limit 0.25 m apart; stuck barometer?). Pilot: if it keeps climbing, take over (true peak 0.32 m) |
-| One motor weak in the hold | off | PASS | LANDING after 0.62 s: motor 1 at full output for 0.5 s (at or above 1940 us, limit 0.5 s): no thrust margin (weak motor or damaged prop?) |
-| One motor weak in the hold | on | PASS | LANDING after 0.62 s: motor 1 at full output for 0.5 s (at or above 1940 us, limit 0.5 s): no thrust margin (weak motor or damaged prop?) |
+| One motor weak in the hold | off | PASS | LANDING after 0.62 s: motor 1 at full output for 0.5 s (at or above 1889 us, limit 0.5 s): no thrust margin (weak motor or damaged prop?) |
+| One motor weak in the hold | on | PASS | LANDING after 0.62 s: motor 1 at full output for 0.5 s (at or above 1889 us, limit 0.5 s): no thrust margin (weak motor or damaged prop?) |
 | Robot server / Gemini goes away mid-hop | off | PASS | landed and disarmed (hold of 3 s done) |
 | Robot server / Gemini goes away mid-hop | on | PASS | landed and disarmed (hold of 3 s done) |
 | Wind drift, the pilot corrects | off | PASS | max 0.02 m from takeoff; landed and disarmed (hold of 3 s done) |
-| Wind drift, the pilot corrects | on | PASS | max 0.66 m from takeoff; landed and disarmed (hold of 3 s done) |
+| Wind drift, the pilot corrects | on | PASS | max 0.64 m from takeoff; landed and disarmed (hold of 3 s done) |
 | Wind drift, the pilot doesn't correct | off | PASS | no drift check without GPS; drifted 15.1 m (the pilot and the tether are the only protection) |
 | Wind drift, the pilot doesn't correct | on | PASS | LANDING: drifted 3.3 m from the takeoff point (GPS; limit 3 m) |
 | Hover in LOITER, 2.5 m/s wind, the pilot doesn't correct | off | PASS | refused: refused: preflight checks failed: LOITER needs a healthy GPS (3D fix, 8+ satellites, HDOP <= 2); indoors, select ALT_HOLD |
 | Hover in LOITER, 2.5 m/s wind, the pilot doesn't correct | on | PASS | max 0.53 m, 0.00 m from takeoff, landed and disarmed (hold of 3 s done) |
 | GPS lost while hovering in LOITER | off | PASS | LANDED: pilot took over (flight mode changed to LAND by someone else (supervisor expected LOITER)); the drone is now disarmed |
+| Cross 9 m at 1 m (LOITER) | off | PASS | refused: refused: preflight checks failed: LOITER needs a healthy GPS (3D fix, 8+ satellites, HDOP <= 2); indoors, select ALT_HOLD; a cross needs a healthy GPS (3D fix, 8+ satellites, HDOP <= 2) |
+| Cross 9 m at 1 m (LOITER) | on | PASS | max 1.07 m, landed 8.5 m along, +0.00 m off the line; landed and disarmed (hold of 2 s done) |
+| Cross 5 m facing east | on | PASS | landed at north +0.00 m, east +4.49 m; landed and disarmed (hold of 2 s done) |
+| Cross: authority off mid-cruise | on | PASS | -0.01 m after authority off; the pilot landed it (LANDED) |
+| Cross: compass 30 deg off | on | PASS | LAND after 4.1 m: 2.0 m left of the cross line (limit 2 m): heading or compass off? |
+| Cross refused: the fence stops climbs at 1.0 m | on | PASS | refused: refused: preflight checks failed: the altitude fence stops climbs at 1 m (FENCE_ALT_MAX 2 - FENCE_MARGIN 1); a 1 m cross needs at least 1.3 m: raise FENCE_ALT_MAX |
+| Cross refused in ALT_HOLD | on | PASS | refused: refused: preflight checks failed: a cross flies in LOITER only; the safety pilot must select LOITER (now ALT_HOLD) |
+| Cross: GPS lost mid-cruise | off | PASS | LANDED: flight mode changed to LAND by someone else (supervisor expected LOITER) |
 
-33 of 33 scenario runs passed.
+41 of 41 scenario runs passed.
 
 Checks on every run: never overrode a channel other than 3, never wrote a parameter, never forced
-arming, ended disarmed on the ground, never above the 1.5 m test ceiling.
+arming, ended disarmed on the ground, never above the 1.5 m test ceiling. The cross rows (D-cross-1)
+instead check: only throttle and pitch, pitch only during CRUISE and only the configured forward step.

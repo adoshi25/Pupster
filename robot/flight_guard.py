@@ -29,7 +29,7 @@ import urllib.request
 from pathlib import Path
 from typing import Callable, Optional
 
-HOP_STATES = {"WAIT_AUTHORITY", "ARMING", "CLIMB", "HOLD", "LANDING", "ARM_TEST"}  # same as lab/part7_flight.py
+HOP_STATES = {"WAIT_AUTHORITY", "ARMING", "CLIMB", "CRUISE", "HOLD", "LANDING", "ARM_TEST"}  # same as lab/part7_flight.py
 HERE = Path(__file__).resolve().parent
 
 

@@ -11,6 +11,7 @@ ArduPilot SITL and on the bench.
 
 from __future__ import annotations
 
+import math
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -42,10 +43,13 @@ VEHICLE_DEFAULTS: Dict[str, object] = {}  # e.g. {"honor_heartbeat_interval": Fa
 
 
 def build(gps: bool, cfg: FlightConfig = DEFAULT, *, pupper_reports: bool = True, udp: bool = False,
-          pilot: Optional[ScriptedPilot] = None, **vehicle_kw) -> Sim:
-    """A Sim with a supervisor wired in, connected and READY, authority off at hand-off."""
+          pilot: Optional[ScriptedPilot] = None, params_update: Optional[Dict[str, float]] = None, **vehicle_kw) -> Sim:
+    """A Sim with a supervisor wired in, connected and READY, authority off at hand-off.
+
+    params_update: board settings changed before the golden copy is taken (as if re-exported after the change)."""
     vehicle_kw = {**VEHICLE_DEFAULTS, **vehicle_kw}
     sim = Sim(cfg, gps=gps, udp=udp, pilot=pilot or ScriptedPilot(authority=False), **vehicle_kw)
+    sim.vehicle.params.update(params_update or {})
     safety = load_safety_list()
     golden = {k: v for k, v in sim.vehicle.params.items()}  # the fake's params are the golden file here
     sup = Supervisor(sim.link, cfg, sim.clock, param_names=request_names(safety),
@@ -390,10 +394,202 @@ def loiter_gps_lost(gps: bool) -> Outcome:
 
 loiter_gps_lost.gps_settings = (True,)
 
+
+# ============================================================ the cross (D-cross-1)
+CROSS_CFG = DEFAULT.with_(cross_enabled=True)
+CROSS_DISTANCE, CROSS_HEIGHT = 9.0, 1.0
+CROSS_PARAMS = {"FENCE_ALT_MAX": 2.5}  # a 1.0 m cross needs the fence's climb stop (ALT_MAX - MARGIN) at 1.3 m or more
+
+
+def build_cross(gps: bool = True, **kw) -> Sim:
+    kw.setdefault("pilot", ScriptedPilot(authority=False, correct_drift=False, mode=MODE_LOITER))
+    kw.setdefault("params_update", CROSS_PARAMS)
+    return build(gps, CROSS_CFG, **kw)
+
+
+def request_cross_and_hand_over(sim: Sim, distance: float = CROSS_DISTANCE, height: float = CROSS_HEIGHT,
+                                after_s: float = 2.0):
+    reply = sim.supervisor.request_cross(distance, height)
+    assert reply.ok, reply.message
+    sim.pilot.at(sim.clock() + after_s, "authority ON", lambda p: setattr(p, "authority", True))
+    return reply
+
+
+def cruise_window(sim: Sim) -> List[tuple]:
+    """(start, end) supervisor times of each CRUISE."""
+    out, start = [], None
+    for t, state, text in sim.supervisor.events:
+        if "-> CRUISE" in text:
+            start = t
+        elif start is not None and text.startswith("CRUISE ->"):
+            out.append((start, t))
+            start = None
+    if start is not None:
+        out.append((start, float("inf")))
+    return out
+
+
+def cross_checks(sim: Sim) -> Dict[str, bool]:
+    """The cross's own channel rule instead of 'only channel 3': pitch (2) only, only during CRUISE, and only on the
+    forward side of trim by the configured step; never any other channel."""
+    v, cfg = sim.vehicle, sim.cfg
+    other = v.overrides_on_other_channels()
+    windows = cruise_window(sim)
+    pitch = [(t, pwm) for t, ch, pwm in other if ch == cfg.pitch_channel]
+    forward = 1500 + cfg.cross_pitch_step_pwm  # the fake board's RC2_TRIM 1500, RC2_REVERSED 1
+    return {
+        "never overrode a channel other than 3 and pitch": all(ch in (3, cfg.pitch_channel) for _, ch, _ in other),
+        "pitch overridden only during CRUISE (+0.4 s for the message in flight)":
+            all(any(a - 0.05 <= t <= b + 0.4 for a, b in windows) for t, _ in pitch),
+        "pitch only ever the forward step": all(pwm == forward for _, pwm in pitch),
+    }
+
+
+def finish_cross(name: str, sim: Sim, checks: Dict[str, bool], summary: str) -> Outcome:
+    common = common_checks(sim)
+    common.pop("never overrode a channel other than 3")
+    checks = {**checks, **cross_checks(sim), **common}
+    return Outcome(name, sim.vehicle.gps_enabled, all(checks.values()), summary, checks, timeline(sim), sim)
+
+
+def _along(sim: Sim) -> float:
+    """True distance flown along the vehicle's heading from takeoff (the fake's position, not GPS)."""
+    c, s_ = math.cos(sim.vehicle.yaw_rad), math.sin(sim.vehicle.yaw_rad)
+    return sim.vehicle.x * c + sim.vehicle.y * s_
+
+
+def _off_line(sim: Sim) -> float:
+    c, s_ = math.cos(sim.vehicle.yaw_rad), math.sin(sim.vehicle.yaw_rad)
+    return -sim.vehicle.x * s_ + sim.vehicle.y * c
+
+
+def cross_fountain(gps: bool) -> Outcome:
+    """Walk up, 'fly over the fountain': 9 m forward at 1.0 m in LOITER, settle, land. Without GPS: refused."""
+    name = f"Cross {CROSS_DISTANCE:g} m at {CROSS_HEIGHT:g} m (LOITER)"
+    sim = build_cross(gps)
+    if not gps:
+        reply = sim.supervisor.request_cross(CROSS_DISTANCE, CROSS_HEIGHT)
+        return finish_cross(name, sim, {"refused before anything moved": not reply.ok and "GPS" in reply.message,
+                                        "never armed": not sim.vehicle.armed},
+                            f"refused: {reply.message}")
+    request_cross_and_hand_over(sim)
+    settle(sim)
+    s, along = sim.supervisor, _along(sim)
+    return finish_cross(name, sim, {
+        "reached about 1.0 m": sim.vehicle.max_z >= 0.85,
+        "cruised": bool(cruise_window(sim)),
+        "landed on the far side (within 1 m of 9 m)": abs(along - CROSS_DISTANCE) <= 1.0,
+        "stayed near the line (under 0.5 m)": abs(_off_line(sim)) < 0.5,
+        "stayed in LOITER until LAND": all(m in (MODE_LOITER, MODE_LAND) for _, m, _ in sim.vehicle.mode_changes[1:]),
+        "landed and disarmed": s.state == State.LANDED and "landed and disarmed" in s.last_outcome,
+    }, f"max {sim.vehicle.max_z:.2f} m, landed {along:.1f} m along, {_off_line(sim):+.2f} m off the line; {s.last_outcome}")
+
+
+def cross_heading_east(gps: bool) -> Outcome:
+    """Pupper faces east (heading 90 deg): the cross goes east, not north."""
+    sim = build_cross(True)
+    sim.vehicle.yaw_rad = math.radians(90.0)
+    sim.run(0.5)
+    request_cross_and_hand_over(sim, distance=5.0)
+    settle(sim)
+    s = sim.supervisor
+    return finish_cross("Cross 5 m facing east", sim, {
+        "flew east about 5 m": abs(sim.vehicle.y - 5.0) <= 1.0 and abs(sim.vehicle.x) < 0.5,
+        "landed and disarmed": s.state == State.LANDED and "landed and disarmed" in s.last_outcome,
+    }, f"landed at north {sim.vehicle.x:+.2f} m, east {sim.vehicle.y:+.2f} m; {s.last_outcome}")
+
+
+def cross_authority_off(gps: bool) -> Outcome:
+    """The safety pilot switches authority off mid-cruise: overrides stop at once, LOITER brakes, the pilot has it."""
+    sim = build_cross(True)
+    request_cross_and_hand_over(sim)
+    assert run_to_state(sim, State.CRUISE), sim.supervisor.status()
+    sim.run(3.0)
+    at = _along(sim)
+    sim.pilot.authority = False
+    sim.run(3.0)
+    s = sim.supervisor
+    stopped = _along(sim) - at
+    return _land_after(sim, "Cross: authority off mid-cruise", stopped)
+
+
+def _land_after(sim: Sim, name: str, stopped: float) -> Outcome:
+    s = sim.supervisor
+    passive_at = s.state_since if s.state == State.PASSIVE else None
+    checks = {
+        "went PASSIVE": s.state == State.PASSIVE and "authority off" in (s.passive_reason or ""),
+        "stopped within 1.5 m": stopped <= 1.5,
+        "no pitch override after PASSIVE": passive_at is not None and not any(
+            t > passive_at + 0.05 for t, ch, pwm in sim.vehicle.overrides_on_other_channels()),
+    }
+    # the pilot lands by hand: LAND on the mode switch, then the vehicle disarms
+    sim.pilot.mode = MODE_LAND
+    settle(sim)
+    return finish_cross(name, sim, checks, f"{stopped:.2f} m after authority off; the pilot landed it ({s.state.value})")
+
+
+def cross_compass_off(gps: bool) -> Outcome:
+    """The compass reads 30 deg off (e.g. Pupper's motors under it): the drone flies its true heading while the
+    supervisor measures along the heading it was told, so it drifts off the line -> LAND before the far side."""
+    sim = build_cross(True)
+    sim.vehicle.compass_error_rad = math.radians(30.0)
+    sim.run(0.5)
+    request_cross_and_hand_over(sim)
+    settle(sim)
+    s = sim.supervisor
+    reason = s.land_reason
+    return finish_cross("Cross: compass 30 deg off", sim, {
+        "landed on the line check": "of the cross line" in reason,
+        "landed and disarmed": s.state == State.LANDED,
+        "stopped well short of the far side": _along(sim) < CROSS_DISTANCE - 2.0,
+    }, f"LAND after {_along(sim):.1f} m: {reason}")
+
+
+def cross_fence_too_low(gps: bool) -> Outcome:
+    """The board's FENCE_ALT_MAX 2 / FENCE_MARGIN 1 stops climbs at 1.0 m: a 1.0 m cross is refused up front."""
+    sim = build_cross(True, params_update={})
+    reply = sim.supervisor.request_cross(CROSS_DISTANCE, CROSS_HEIGHT)
+    return finish_cross("Cross refused: the fence stops climbs at 1.0 m", sim, {
+        "refused, naming FENCE_ALT_MAX": not reply.ok and "raise FENCE_ALT_MAX" in reply.message,
+        "never armed": not sim.vehicle.armed,
+    }, f"refused: {reply.message}")
+
+
+def cross_not_loiter(gps: bool) -> Outcome:
+    """The pilot left the knob on ALT_HOLD: a cross is refused (only LOITER holds position on GPS)."""
+    sim = build_cross(True, pilot=ScriptedPilot(authority=False, correct_drift=False))
+    reply = sim.supervisor.request_cross(CROSS_DISTANCE, CROSS_HEIGHT)
+    return finish_cross("Cross refused in ALT_HOLD", sim, {
+        "refused, asking for LOITER": not reply.ok and "LOITER" in reply.message,
+        "never armed": not sim.vehicle.armed,
+    }, f"refused: {reply.message}")
+
+
+def cross_gps_lost(gps: bool) -> Outcome:
+    """GPS lost mid-cruise: the supervisor lands (and ArduPilot's EKF failsafe would too)."""
+    sim = build_cross(True)
+    request_cross_and_hand_over(sim)
+    assert run_to_state(sim, State.CRUISE), sim.supervisor.status()
+    sim.run(3.0)
+    sim.vehicle.gps_enabled = False
+    settle(sim)
+    s = sim.supervisor
+    return finish_cross("Cross: GPS lost mid-cruise", sim, {
+        "landed (supervisor or ArduPilot)": s.state in (State.LANDED, State.PASSIVE),
+        "the cruise stopped": bool(cruise_window(sim)) and cruise_window(sim)[-1][1] != float("inf"),
+    }, f"{s.state.value}: {s.land_reason or s.passive_reason}")
+
+
+for _sc in (cross_heading_east, cross_authority_off, cross_compass_off, cross_fence_too_low, cross_not_loiter,
+            cross_gps_lost):
+    _sc.gps_settings = (True,)
+
 SCENARIOS: List[Callable[[bool], Outcome]] = [
     full_hop, supervisor_killed, telemetry_freeze, authority_off, mode_changed, low_battery, climb_timeout,
     altitude_ceiling, radio_loss, baro_bad, baro_frozen, motor_weak, robot_server_crash, wind_pilot_corrects, wind_drift_uncorrected,
     loiter_hover, loiter_gps_lost,
+    cross_fountain, cross_heading_east, cross_authority_off, cross_compass_off, cross_fence_too_low, cross_not_loiter,
+    cross_gps_lost,
 ]
 
 
@@ -414,7 +610,8 @@ def write_results(path: Path) -> List[Outcome]:
         lines.append(f"| {o.name} | {'on' if o.gps else 'off'} | {mark} | {o.summary} |")
     lines += ["", f"{sum(o.passed for o in outcomes)} of {len(outcomes)} scenario runs passed.", "",
               "Checks on every run: never overrode a channel other than 3, never wrote a parameter, never forced",
-              "arming, ended disarmed on the ground, never above the 1.5 m test ceiling."]
+              "arming, ended disarmed on the ground, never above the 1.5 m test ceiling. The cross rows (D-cross-1)",
+              "instead check: only throttle and pitch, pitch only during CRUISE and only the configured forward step."]
     path.write_text("\n".join(lines) + "\n")
     return outcomes
 

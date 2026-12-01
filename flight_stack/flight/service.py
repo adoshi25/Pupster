@@ -2,6 +2,7 @@
 
     GET  /status                       -> the supervisor's status dict
     POST /hop    {"height_m", "hold_s"} -> {"ok", "message"} at once (accepted or refused)
+    POST /cross  {"distance_m", "height_m"} -> {"ok", "message"} at once (only with --cross; D-cross-1)
     POST /land                          -> {"ok", "message"}
     POST /pupper {"ok", "reason"}       -> the robot side reports Pupper's readiness or a fault
     POST /reset_fault                   -> for a person at the drone (no Gemini tool calls this)
@@ -154,6 +155,12 @@ class FlightService:
             except (KeyError, TypeError, ValueError):
                 return 400, {"ok": False, "message": 'hop needs {"height_m": number, "hold_s": number}'}
             return 200, self.sup.request_hop(height, hold).as_dict()
+        if method == "POST" and path == "/cross":
+            try:
+                distance, height = float(body["distance_m"]), float(body["height_m"])
+            except (KeyError, TypeError, ValueError):
+                return 400, {"ok": False, "message": 'cross needs {"distance_m": number, "height_m": number}'}
+            return 200, self.sup.request_cross(distance, height).as_dict()
         if method == "POST" and path == "/land":
             return 200, self.sup.request_land().as_dict()
         if method == "POST" and path == "/pupper":
@@ -269,6 +276,9 @@ class FlightClient:
     def hop(self, height_m: float, hold_s: float) -> dict:
         return self._call("POST", "/hop", {"height_m": height_m, "hold_s": hold_s})
 
+    def cross(self, distance_m: float, height_m: float) -> dict:
+        return self._call("POST", "/cross", {"distance_m": distance_m, "height_m": height_m})
+
     def land(self) -> dict:
         return self._call("POST", "/land", {})
 
@@ -294,6 +304,9 @@ def main(argv=None) -> None:
     hw.add_argument("--props-off-arm-test", action="store_true",
                     help="with --serial: PROPS OFF. A hop request only arms, idles the motors a few seconds and "
                          "disarms; it never climbs (the student asked for it)")
+    p.add_argument("--cross", action="store_true",
+                   help="allow crosses (D-cross-1): fly forward in the pilot's LOITER over an obstacle; adds the pitch "
+                        "channel to the override whitelist (used only in CRUISE)")
     p.add_argument("--baud", type=int, default=115200, help="with --serial")
     p.add_argument("--gps", action="store_true", help="fake vehicle: with a GPS")
     p.add_argument("--state-file", type=Path, default=DEFAULT_STATE_FILE)
@@ -303,6 +316,11 @@ def main(argv=None) -> None:
     if args.props_off_arm_test and not args.serial:
         p.error("--props-off-arm-test goes with --serial")
     cfg = DEFAULT.with_(arm_test_s=5.0) if args.props_off_arm_test else DEFAULT
+    if args.cross:
+        if args.props_off_arm_test:
+            p.error("--cross can't go with --props-off-arm-test")
+        cfg = cfg.with_(cross_enabled=True)
+        print("CROSS enabled: a cross request flies forward in LOITER (GPS) after the pilot's authority switch.")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 
     from .link import MavLink

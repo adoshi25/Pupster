@@ -51,6 +51,7 @@ class FlightConfig:
     throttle_channel: int = 3  # PROPOSAL: ArduPilot default RCMAP_THROTTLE
     yaw_channel: int = 4  # PROPOSAL: ArduPilot default RCMAP_YAW (only used if allow_yaw_override)
     allow_yaw_override: bool = False  # PROPOSAL: off; yaw (turn_in_air) is a later, separate decision
+    pitch_channel: int = 2  # PROPOSAL: ArduPilot default RCMAP_PITCH; overridden only in a cross's CRUISE (D-cross-1)
     mode_channel: int = 6  # PROPOSAL: FLTMODE_CH 6 (read-only for the supervisor)
     kill_channel: int = 7  # PROPOSAL: RC7_OPTION = 31 Motor Emergency Stop (read-only)
     authority_channel: int = 8  # PROPOSAL: RC8_OPTION = 46 RC Override Enable (read-only)
@@ -163,6 +164,23 @@ class FlightConfig:
     # position on GPS (the team's outdoor flights); it is only accepted with a healthy GPS at authority-on.
     flight_modes: Tuple[int, ...] = (MODE_ALT_HOLD, MODE_LOITER)  # PROPOSAL (D-mode-1)
 
+    # ------------------------------------------------------------- the cross (D-cross-1): fly forward over an obstacle
+    # Same human gates as a hop (authority switch, kill switch, mode-switch takeover, ArduPilot's failsafes). The pilot
+    # selects LOITER; the supervisor overrides throttle as in a hop, plus a small forward pitch-stick deflection in
+    # CRUISE only. LOITER turns pitch-stick deflection into a forward speed and holds position on GPS when it is
+    # centred, so releasing the stick stops it. The distance flown is measured on GPS along the heading at authority-on.
+    cross_enabled: bool = False  # PROPOSAL: opt-in (flight.service --cross); False keeps the pitch channel out of the override whitelist
+    cross_heights_m: Tuple[float, ...] = (1.0,)  # PROPOSAL: cruise height; the Gates fountain's rock bed is ~0.2 m
+    cross_min_distance_m: float = 2.0  # PROPOSAL
+    cross_max_distance_m: float = 12.0  # PROPOSAL: the Gates roundabout island is ~8-10 m curb to curb (estimate)
+    cross_pitch_step_pwm: int = 100  # PROPOSAL: trim +/- 100 us; LOITER with RC2_DZ 20, LOIT_SPEED_MS 3 -> ~0.5 m/s
+    cross_expected_speed_mps: float = 0.5  # PROPOSAL: for the cruise timeout only
+    cross_brake_lead_m: float = 0.6  # PROPOSAL: release the stick this far before the distance (LOITER brakes ~0.5 m)
+    cross_settle_s: float = 2.0  # PROPOSAL: hold at the far side this long after braking, then LAND
+    cross_track_max_m: float = 2.0  # PROPOSAL: LAND if more than 2 m off the line (compass/heading error, wind)
+    cross_overshoot_m: float = 2.0  # PROPOSAL: LAND if more than 2 m past the distance, or 2 m behind the start
+    cross_fence_clearance_m: float = 0.3  # PROPOSAL: FENCE_ALT_MAX - FENCE_MARGIN must clear the height by this much
+
     # ------------------------------------------------------------- service
     service_host: str = "127.0.0.1"  # fixed: localhost only, never change
     service_port: int = 0  # PROPOSAL: 0 picks a free port; the port is written next to the token
@@ -174,7 +192,16 @@ class FlightConfig:
     @property
     def override_channels_allowed(self) -> Tuple[int, ...]:
         """The only RC channels the link may ever override."""
-        return (self.throttle_channel, self.yaw_channel) if self.allow_yaw_override else (self.throttle_channel,)
+        chans = (self.throttle_channel,)
+        if self.allow_yaw_override:
+            chans += (self.yaw_channel,)
+        if self.cross_enabled:
+            chans += (self.pitch_channel,)  # sent only in a cross's CRUISE (supervisor); 0 = released otherwise
+        return chans
+
+    def cross_timeout_s(self, distance_m: float) -> float:
+        """CRUISE must reach the far side within twice the expected time plus 5 s, else LAND."""
+        return 2.0 * distance_m / self.cross_expected_speed_mps + 5.0
 
     @property
     def climb_pwm(self) -> int:
@@ -191,6 +218,18 @@ class FlightConfig:
             problems.append(f"service_host must be localhost, not {self.service_host!r}")
         if self.throttle_channel in (self.mode_channel, self.kill_channel, self.authority_channel):
             problems.append("the throttle channel can't be the mode, kill or authority channel")
+        if self.pitch_channel in (self.throttle_channel, self.mode_channel, self.kill_channel, self.authority_channel):
+            problems.append("the pitch channel can't be the throttle, mode, kill or authority channel")
+        if not 40 <= self.cross_pitch_step_pwm <= 200:
+            problems.append("cross_pitch_step_pwm must be 40 to 200 us (a slow, bounded forward speed)")
+        if not (0 < self.cross_min_distance_m <= self.cross_max_distance_m <= 20.0):
+            problems.append("cross distances must satisfy 0 < min <= max <= 20 m")
+        if any(h + self.altitude_margin_m > self.test_ceiling_m + 1e-9 for h in self.cross_heights_m):
+            problems.append(f"every cross height + {self.altitude_margin_m} m margin must be at or under the "
+                            f"test ceiling {self.test_ceiling_m} m")
+        if not (0.0 < self.cross_brake_lead_m < self.cross_min_distance_m and 0.5 <= self.cross_track_max_m <= 3.0
+                and 0.5 <= self.cross_overshoot_m <= 3.0 and 0.0 <= self.cross_settle_s <= 5.0):
+            problems.append("cross limits out of range (brake lead < min distance, track and overshoot 0.5-3 m, settle 0-5 s)")
         if self.climb_step_pwm <= self.thr_dz_pwm:
             problems.append(f"climb_step_pwm {self.climb_step_pwm} must be above thr_dz_pwm {self.thr_dz_pwm} or it won't climb")
         if self.climb_pwm >= self.throttle_max_pwm:

@@ -194,7 +194,7 @@ class MavLink:
                       mode=hb.custom_mode, armed=bool(hb.base_mode & mavlink.MAV_MODE_FLAG_SAFETY_ARMED))
         att = self.last("ATTITUDE")
         if att is not None:
-            kw.update(roll_rad=att.roll, pitch_rad=att.pitch, attitude_age=self.age("ATTITUDE"))
+            kw.update(roll_rad=att.roll, pitch_rad=att.pitch, yaw_rad=att.yaw, attitude_age=self.age("ATTITUDE"))
         alts = self.altitude_readings()
         if alts:
             kw.update(altitude=alts[0], altitude_others=tuple(a for a in alts[1:] if a.age_s <= ALT_AVAILABLE_S))
@@ -281,6 +281,14 @@ class MavLink:
     def send_throttle(self, pwm: int) -> bool:
         """Override the throttle channel only (spaced, see send_override)."""
         return self.send_override({self.cfg.throttle_channel: pwm})
+
+    def send_sticks(self, throttle_pwm: int, pitch_pwm: Optional[int] = None) -> bool:
+        """Throttle, plus the pitch stick in a cross's CRUISE (D-cross-1). One message, spaced like every override;
+        the pitch channel must be in the whitelist (cfg.cross_enabled). pitch_pwm None = pitch released (0)."""
+        values = {self.cfg.throttle_channel: throttle_pwm}
+        if pitch_pwm is not None:
+            values[self.cfg.pitch_channel] = pitch_pwm
+        return self.send_override(values)
 
     def release_overrides(self) -> None:
         """Hand every channel back to the pilot's transmitter (0 on ch1-8). Never delayed by the spacing."""

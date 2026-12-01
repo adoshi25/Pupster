@@ -2,10 +2,12 @@
 
     DISCONNECTED → CONNECTED → READY → WAIT_AUTHORITY → ARMING → CLIMB → HOLD → LANDING → LANDED → READY
                                           plus PASSIVE (pilot took over) and FAULT (needs a person)
+    A cross (D-cross-1) is the same with CRUISE between CLIMB and HOLD: CLIMB → CRUISE → HOLD (settle) → LANDING.
 
 Rules it keeps:
 - The only flight inputs it ever sends are the throttle override (channel 3) and
-  a mode change to LAND. It never selects ALT_HOLD (the pilot does), never
+  a mode change to LAND, plus, in a cross's CRUISE only, a bounded forward pitch-stick
+  override in the pilot's LOITER (D-cross-1, opt-in with cfg.cross_enabled). It never selects ALT_HOLD (the pilot does), never
   overrides roll, pitch, mode or switch channels, never forces arming, and never
   calls flight termination.
 - Every hop is bounded (height from a fixed list, hold ≤ max, timeouts on every
@@ -46,14 +48,15 @@ class State(str, Enum):
     CLIMB = "CLIMB"
     HOLD = "HOLD"
     LANDING = "LANDING"
+    CRUISE = "CRUISE"  # a cross: forward along the heading in LOITER (pitch stick), until the far side
     ARM_TEST = "ARM_TEST"  # props off: armed on the ground, idling, then disarm (cfg.arm_test_s)
     LANDED = "LANDED"
     PASSIVE = "PASSIVE"
     FAULT = "FAULT"
 
 
-SENDING_STATES = {State.ARMING, State.CLIMB, State.HOLD, State.LANDING, State.ARM_TEST}  # the only states that send commands
-AIRBORNE_STATES = {State.CLIMB, State.HOLD, State.LANDING}
+SENDING_STATES = {State.ARMING, State.CLIMB, State.CRUISE, State.HOLD, State.LANDING, State.ARM_TEST}  # the only states that send commands
+AIRBORNE_STATES = {State.CLIMB, State.CRUISE, State.HOLD, State.LANDING}
 GROUND_STATES = {State.DISCONNECTED, State.CONNECTED, State.READY, State.LANDED}
 DISCONNECT_AFTER_S = 3.0  # on the ground, no heartbeat this long = DISCONNECTED
 
@@ -63,6 +66,7 @@ class LinkAPI(Protocol):
 
     def telemetry(self) -> Telemetry: ...
     def send_throttle(self, pwm: int) -> None: ...
+    def send_sticks(self, throttle_pwm: int, pitch_pwm: Optional[int] = None) -> None: ...
     def release_overrides(self) -> None: ...
     def set_mode(self, mode: int) -> None: ...
     def arm(self) -> None: ...
@@ -123,6 +127,12 @@ class Supervisor:
         self.arm_test_until: float = 0.0  # ARM_TEST: when to disarm
         self.flight_mode: int = MODE_ALT_HOLD  # the pilot's mode at authority-on (D-mode-1); the hop stays in it
         self.takeoff_gps: Optional[Tuple[float, float]] = None
+        # the cross (D-cross-1): "hop" or "cross", and the line it flies
+        self.mission = "hop"
+        self.cross_distance_m = 0.0
+        self.cross_heading_rad: Optional[float] = None
+        self.cross_forward_pwm: Optional[int] = None
+        self.cross_progress: Optional[Tuple[float, float]] = None
         self.hold_started: Optional[float] = None
         self.land_reason = ""
         self.pilot_action = ""  # something only the safety pilot can do now, for flight_status (D-land-1)
@@ -153,6 +163,7 @@ class Supervisor:
             if reasons:
                 return Reply(False, "refused: preflight checks failed: " + "; ".join(reasons))
             self.height_m, self.hold_s = float(height_m), float(hold_s)
+            self.mission, self.cross_progress = "hop", None
             self.request_at = self.clock()
             on = E.authority_on(t, self.cfg)
             self.saw_authority_off = on is False
@@ -167,11 +178,38 @@ class Supervisor:
             return Reply(True, f"accepted: waiting for the safety pilot to {how} ({wait}). Then it arms, climbs to "
                                f"{height_m:g} m, holds {hold_s:g} s and lands. Check flight_status for the outcome.")
 
+    def request_cross(self, distance_m: float, height_m: float) -> Reply:
+        """One bounded cross (D-cross-1): climb in the pilot's LOITER, fly distance_m forward along the heading at
+        authority-on, settle, LAND. Replies at once: accepted (waiting for the pilot) or refused with its reason."""
+        with self.lock:
+            bad = E.check_cross_request(distance_m, height_m, self.cfg)
+            if bad:
+                return Reply(False, f"refused: {bad}")
+            if self.state != State.READY:
+                return Reply(False, f"refused: {self._not_ready_reason()}")
+            t = self.link.telemetry()
+            reasons = self._preflight(t) + E.cross_preflight_reasons(t, self.cfg, self._params(), height_m)
+            if reasons:
+                return Reply(False, "refused: preflight checks failed: " + "; ".join(reasons))
+            if self.cfg.arm_test_s > 0:
+                return Reply(False, "refused: the service is in props-off ARM TEST mode; use hop for the arm test")
+            self.height_m, self.hold_s = float(height_m), self.cfg.cross_settle_s
+            self.mission, self.cross_distance_m, self.cross_progress = "cross", float(distance_m), None
+            self.request_at = self.clock()
+            on = E.authority_on(t, self.cfg)
+            self.saw_authority_off = on is False
+            self._to(State.WAIT_AUTHORITY, f"cross {distance_m:g} m at {height_m:g} m requested")
+            how = ("switch authority ON" if self.saw_authority_off
+                   else "switch authority OFF and back ON (it must be a fresh action)")
+            return Reply(True, f"accepted: waiting for the safety pilot to {how} ({self.cfg.wait_authority_s:g} s). "
+                               f"Then it arms, climbs to {height_m:g} m, flies {distance_m:g} m forward the way it "
+                               "faces now (LOITER, GPS), settles and lands. Check flight_status for the outcome.")
+
     def request_land(self) -> Reply:
         """Land now. Preempts everything; asking twice is harmless."""
         with self.lock:
             s = self.state
-            if s in (State.CLIMB, State.HOLD):
+            if s in (State.CLIMB, State.CRUISE, State.HOLD):
                 self._to_landing("land requested")
                 return Reply(True, "landing now (LAND mode, throttle at minimum)")
             if s == State.ARM_TEST:
@@ -253,7 +291,11 @@ class Supervisor:
                 "gps_healthy": E.gps_healthy(t, self.cfg),
                 "authority_on": E.authority_on(t, self.cfg),
                 "throttle_override": getattr(self.link, "last_throttle", None),
-                "hop": ({"height_m": self.height_m, "hold_s": self.hold_s}
+                "hop": ({"mission": self.mission, "height_m": self.height_m, "hold_s": self.hold_s,
+                         **({"distance_m": self.cross_distance_m,
+                             "along_m": None if self.cross_progress is None else round(self.cross_progress[0], 1),
+                             "off_line_m": None if self.cross_progress is None else round(self.cross_progress[1], 1)}
+                            if self.mission == "cross" else {})}
                         if self.state in SENDING_STATES | {State.WAIT_AUTHORITY} else None),
                 "failing_checks": failing,
                 "cooldown_s_left": round(cooldown, 1),
@@ -262,8 +304,6 @@ class Supervisor:
                 "fault_reason": self.fault_reason,
                 "pilot_action": (self.pilot_action or None) if self.state == State.LANDING else None,
                 "recent_events": [f"{e[0]:.2f} {e[1]}: {e[2]}" for e in list(self.events)[-8:]],
-                # ArduPilot's own words (PreArm reasons, failsafes), newest last: say why it won't arm
-                "ardupilot_messages": list(t.status_texts[-6:]),
                 # ArduPilot's own words (PreArm reasons, failsafes), newest last: say why it won't arm
                 "ardupilot_messages": list(t.status_texts[-6:]),
             }
@@ -363,6 +403,8 @@ class Supervisor:
             self.saw_authority_off = True
         elif on and self.saw_authority_off:
             reasons = self._preflight(t)
+            if self.mission == "cross":
+                reasons += E.cross_preflight_reasons(t, self.cfg, self._params(), self.height_m)
             if reasons:
                 self.last_outcome = "cancelled at authority-on: " + "; ".join(reasons)
                 self._to(State.READY, self.last_outcome)
@@ -370,6 +412,9 @@ class Supervisor:
             self.arm_sent_at = None
             self.mode_switch_at_start = E.mode_switch_position(t.rc(self.cfg.mode_channel))
             self.flight_mode = t.mode
+            if self.mission == "cross":
+                self.cross_heading_rad = t.yaw_rad
+                self.cross_forward_pwm = E.pitch_forward_pwm(self._params(), self.cfg)
             self._to(State.ARMING, f"authority switched on freshly; preflight passed; hop in {mode_name(t.mode)}")
 
     def _tick_arming(self, t: Telemetry, now: float) -> None:
@@ -394,6 +439,9 @@ class Supervisor:
             return
         if t.armed:
             self.takeoff_gps = (t.gps_lat_deg, t.gps_lon_deg) if E.gps_healthy(t, self.cfg) else None
+            if self.mission == "cross" and self.takeoff_gps is None:
+                self._to_landing("cross: no healthy GPS at takeoff")
+                return
             self._vertical.clear()
             self._motor_sat_since.clear()
             self._to(State.CLIMB, "armed" + (" (GPS healthy: drift check on)" if self.takeoff_gps else
@@ -445,7 +493,9 @@ class Supervisor:
         reasons = E.inflight_reasons(t, self.cfg, target_m=self.height_m, takeoff_gps=self.takeoff_gps,
                                      pupper=self.pupper, loop_period_s=self.last_period, pack=self.pack(),
                                      vertical=list(self._vertical), motors_saturated_s=self._track_motors(t),
-                                     motor_full_pwm=self.motor_full)
+                                     motor_full_pwm=self.motor_full, cross=self._cross_line())
+        if self.mission == "cross":
+            self.cross_progress = E.cross_progress(t, self.takeoff_gps, self.cross_heading_rad)
         if reasons:
             self._to_landing(reasons[0])
             return True
@@ -456,6 +506,11 @@ class Supervisor:
             return
         lead = min(self.cfg.hold_lead_max_m, max(0.0, t.climb_mps or 0.0) * self.cfg.hold_lead_s)
         if t.altitude is not None and t.altitude.value_m + lead >= self.height_m:
+            if self.mission == "cross":
+                self._to(State.CRUISE, f"reached {t.altitude.value_m:.2f} m (target {self.height_m:g} m): flying "
+                                       f"{self.cross_distance_m:g} m forward")
+                self.link.send_sticks(self.cfg.throttle_mid_pwm, self.cross_forward_pwm)
+                return
             self.hold_started = now
             self.link.send_throttle(self.cfg.throttle_mid_pwm)
             self._to(State.HOLD, f"reached {t.altitude.value_m:.2f} m (target {self.height_m:g} m, "
@@ -466,6 +521,24 @@ class Supervisor:
                              f"{self.cfg.climb_timeout_s:g} s")
             return
         self.link.send_throttle(self.cfg.climb_pwm)
+
+    def _tick_cruise(self, t: Telemetry, now: float) -> None:
+        """Forward in LOITER on a small pitch-stick deflection until the far side (minus the braking lead), then
+        release the stick: LOITER brakes and holds, HOLD settles, LANDING lands. Any check fails: LAND."""
+        if self._flight_checks(t, (self.flight_mode,)):
+            return
+        along = None if self.cross_progress is None else self.cross_progress[0]
+        if along is not None and along >= self.cross_distance_m - self.cfg.cross_brake_lead_m:
+            self.hold_started = now
+            self.link.send_sticks(self.cfg.throttle_mid_pwm, None)  # pitch released: LOITER brakes and holds
+            self._to(State.HOLD, f"far side: {along:.1f} m along the line (target {self.cross_distance_m:g} m, "
+                                 f"{self.cfg.cross_brake_lead_m:g} m braking lead); settling {self.hold_s:g} s")
+            return
+        if now - self.state_since > self.cfg.cross_timeout_s(self.cross_distance_m):
+            self._to_landing(f"cross timeout: {self.cross_distance_m:g} m not flown within "
+                             f"{self.cfg.cross_timeout_s(self.cross_distance_m):g} s (got {along if along is not None else 0:.1f} m)")
+            return
+        self.link.send_sticks(self.cfg.throttle_mid_pwm, self.cross_forward_pwm)
 
     def _tick_hold(self, t: Telemetry, now: float) -> None:
         if self._flight_checks(t, (self.flight_mode,)):
@@ -555,6 +628,15 @@ class Supervisor:
                                    ground_altitudes=self._ground_window(t.now), pupper=self.pupper,
                                    worst_loop_period_s=worst, pack=self.pack(t.now),
                                    params=dict(getattr(self.link, "params", {})), arm_test=self.cfg.arm_test_s > 0)
+
+    def _params(self) -> dict:
+        return dict(getattr(self.link, "params", {}))
+
+    def _cross_line(self) -> Optional[tuple]:
+        """(start, heading, distance) for the in-flight line check during a cross, else None."""
+        if self.mission != "cross":
+            return None
+        return (self.takeoff_gps, self.cross_heading_rad, self.cross_distance_m)
 
     def _track_pack(self, t: Telemetry, now: float) -> None:
         used = t.battery_used_mah
@@ -666,6 +748,7 @@ class Supervisor:
             State.CONNECTED: "connected but not ready yet",
             State.WAIT_AUTHORITY: "a hop is already waiting for the safety pilot",
             State.ARMING: "a hop is already arming", State.CLIMB: "already flying", State.HOLD: "already flying",
+            State.CRUISE: "already flying (crossing)",
             State.LANDING: "landing", State.PASSIVE: f"the safety pilot has control ({self.passive_reason})",
             State.FAULT: f"FAULT: {self.fault_reason}; a person must reset it on the ground",
         }.get(s, s.value)

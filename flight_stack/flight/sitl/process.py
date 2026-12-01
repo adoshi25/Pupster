@@ -35,14 +35,22 @@ def binary() -> Path:
     return Path(os.environ.get("ARDUPILOT_SITL", DEFAULT_BINARY))
 
 
+def copter_defaults() -> Path:
+    """ArduPilot's copter.parm in the tree the binary was built in (ardupilot/build/sitl/bin/arducopter), so
+    $ARDUPILOT_SITL anywhere works; else ROOT/ardupilot as before."""
+    tree = binary().resolve().parents[3] if len(binary().resolve().parents) > 3 else ARDUPILOT
+    cand = tree / "Tools" / "autotest" / "default_params" / "copter.parm"
+    return cand if cand.exists() else COPTER_DEFAULTS
+
+
 def available() -> bool:
-    return binary().exists() and COPTER_DEFAULTS.exists()
+    return binary().exists() and copter_defaults().exists()
 
 
 class SitlProcess:
     def __init__(self, defaults: Sequence[Path] = (), *, sup_port: int, obs_port: int, instance: int = 0,
                  model: str = "x:flying_pupper_6s.json", speedup: float = 1.0, home: str = HOME) -> None:
-        self.defaults = [COPTER_DEFAULTS, *map(Path, defaults)]
+        self.defaults = [copter_defaults(), *map(Path, defaults)]
         self.sup_port, self.obs_port, self.instance = sup_port, obs_port, instance
         self.model, self.speedup, self.home = model, speedup, home
         self.rc_port = 5501 + 10 * instance
@@ -59,7 +67,8 @@ class SitlProcess:
 
     def start(self) -> "SitlProcess":
         if not available():
-            raise FileNotFoundError(f"no SITL binary at {binary()} (build it: ./waf configure --board sitl && ./waf copter)")
+            missing = binary() if not binary().exists() else copter_defaults()
+            raise FileNotFoundError(f"SITL file not found: {missing} (build it: ./waf configure --board sitl && ./waf copter)")
         self.dir = Path(tempfile.mkdtemp(prefix="sitl_"))
         # SITL loads a JSON frame model by a path relative to its working directory
         shutil.copy(Path(__file__).resolve().parent / "flying_pupper_6s.json", self.dir)

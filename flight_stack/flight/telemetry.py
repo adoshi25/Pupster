@@ -67,6 +67,7 @@ class Telemetry:
 
     roll_rad: Optional[float] = None
     pitch_rad: Optional[float] = None
+    yaw_rad: Optional[float] = None  # heading, radians clockwise from north (ATTITUDE.yaw); the cross flies along it
     attitude_age: Optional[float] = None
 
     altitude: Optional[AltitudeReading] = None  # the preferred source

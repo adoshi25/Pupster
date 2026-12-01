@@ -56,6 +56,12 @@ class FakeFlight:
         self.calls.append(("hop", h, hold))
         return self.hop_reply
 
+    def cross(self, distance, height):
+        self._need_up()
+        self.calls.append(("cross", distance, height))
+        return {"ok": True, "message": "accepted: waiting for the safety pilot to switch authority ON (20 s). Then it "
+                                       f"arms, climbs to {height:g} m, flies {distance:g} m forward ..."}
+
     def land(self):
         self._need_up()
         self.calls.append(("land",))
@@ -188,6 +194,44 @@ async def flight_tools() -> None:
               f"calls {fake.calls[-4:]}")
         check("Pupper's battery is read once per hop request, not by the in-flight reporter",
               BATTERY["reads"] == reads_before + 1, f"{BATTERY['reads'] - reads_before} reads")
+    finally:
+        rig.close()
+
+    # the cross (D-cross-1): fly over the fountain
+    rig = ready_rig()
+    try:
+        decls = {d["name"]: d for d in tools.declarations(rig.ts)}
+        check("cross is offered to Gemini", "cross" in decls, f"declared: {sorted(decls)}")
+        d = decls["cross"]
+        check("cross's height is an enum with only 1.0", d["parameters"]["properties"]["height"].get("enum") == ["1.0"],
+              f"got {d['parameters']}")
+        words = d["description"].lower()
+        check("cross's description: fountain, the way Pupper faces, LOITER, safety pilot, flight_status, stand_up",
+              all(w in words for w in ("fountain", "facing", "loiter", "safety pilot", "flight_status", "stand_up",
+                                       "never retry")), words)
+        fake = FakeFlight()
+        flight.set_flight_client(fake)
+        res = await tools.call(rig.ts, "cross", {"distance_m": 30, "height": "1.0"})
+        check("a cross over 12 m is refused before the service", not res.ok and "2 to 12 m" in res.message
+              and not [c for c in fake.calls if c[0] == "cross"], f"got {res}")
+        res = await tools.call(rig.ts, "cross", {"distance_m": 9, "height": "1.0"})
+        check("cross with Pupper ready: reports ready, asks the supervisor, Gemini hears its reply",
+              res.ok and "9 m forward" in res.message and fake.calls[-2][:2] == ("pupper", True)
+              and fake.calls[-1] == ("cross", 9.0, 1.0), f"got {res}, calls {fake.calls[-3:]}")
+        fake.state.update(state="CRUISE", armed=True, mode="LOITER",
+                          hop={"mission": "cross", "distance_m": 9.0, "along_m": 4.2, "off_line_m": -0.3})
+        res = await tools.call(rig.ts, "flight_status", {})
+        check("flight_status reads out the cross's progress", "crossing 9 m, 4.2 m flown" in res.message, f"got {res}")
+
+        class OldClient:  # a flight service from before D-cross-1: no cross method
+            def __init__(self):
+                self.f = FakeFlight()
+                self.status, self.hop, self.land, self.report_pupper = (self.f.status, self.f.hop, self.f.land,
+                                                                        self.f.report_pupper)
+        flight.set_flight_client(OldClient())
+        res = await tools.call(rig.ts, "cross", {"distance_m": 9, "height": "1.0"})
+        check("an older flight service without cross: a clear refusal", not res.ok and "no cross" in res.message,
+              f"got {res}")
     finally:
         rig.close()
 

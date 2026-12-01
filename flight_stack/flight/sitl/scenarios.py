@@ -18,6 +18,8 @@ real ArduPilot in real time:
 
 from __future__ import annotations
 
+import math
+
 import multiprocessing as mp
 import sys
 import traceback
@@ -804,10 +806,117 @@ session_five_hops.gps_settings = (False,)
 session_five_hops.slow = True  # not in the default run: python -m flight.sitl.scenarios session_five_hops
 
 
+# ============================================================ the cross (D-cross-1)
+CROSS_DISTANCE, CROSS_HEIGHT = 9.0, 1.0
+# LOITER as on the board, plus the fence a 1.0 m cross needs: ALT_MAX - MARGIN = 1.5 m (the board's 2 / 1 stops at 1.0)
+CROSS_PARAMS = {**LOITER_PARAMS, "FENCE_ENABLE": 1, "FENCE_TYPE": 1, "FENCE_ALT_MAX": 2.5, "FENCE_MARGIN": 1.0}
+
+
+def _cross_cfg():
+    from ..config import DEFAULT
+    return DEFAULT.with_(cross_enabled=True)
+
+
+def _along_off(r: SitlRun) -> tuple:
+    """True (along, off-line) metres from takeoff along the heading the supervisor recorded (SIM_STATE)."""
+    h = r.supervisor.cross_heading_rad or 0.0
+    n, e = r.vehicle.pos_ne
+    return n * math.cos(h) + e * math.sin(h), -n * math.sin(h) + e * math.cos(h)
+
+
+def _cross_overrides_ok(r: SitlRun) -> bool:
+    """Only throttle and pitch were ever held, and pitch only during CRUISE."""
+    windows, start = [], None
+    for t, _st, txt in r.supervisor.events:
+        if "-> CRUISE" in txt:
+            start = t
+        elif start is not None and txt.startswith("CRUISE ->"):
+            windows.append((start, t)); start = None
+    if start is not None:
+        windows.append((start, float("inf")))
+    pitch = r.cfg.pitch_channel
+    for t, m in r.sniffer.sent:
+        if m.get_type() != "RC_CHANNELS_OVERRIDE":
+            continue
+        for ch in range(1, 19):
+            v = getattr(m, f"chan{ch}_raw", 0)
+            if v in ((0, 65535) if ch <= 8 else (0, 65534)) or ch == 3:
+                continue
+            if ch != pitch or not any(a - 0.05 <= t <= b + 0.05 for a, b in windows):
+                return False
+    return True
+
+
+def _cross_finish(name: str, r: SitlRun, checks: Dict[str, bool], summary: str, **facts) -> Outcome:
+    if r.supervisor.state not in (State.LANDED, State.READY, State.FAULT) or r.vehicle.armed:
+        r.settle(90)
+    common = r.common_checks()
+    common.pop("never overrode a channel other than 3")
+    checks = {**checks, "only throttle, and pitch only in CRUISE": _cross_overrides_ok(r), **common}
+    facts.setdefault("max_z", round(r.vehicle.max_z, 2))
+    return Outcome(name, r.gps, all(checks.values()), summary, checks, r.timeline(), facts)
+
+
+def cross_fountain(gps: bool, inst: int) -> Outcome:
+    """The demo: 9 m forward at 1.0 m in LOITER, 3 m/s crosswind nobody corrects, settle, land. No GPS: refused."""
+    name = f"Cross {CROSS_DISTANCE:g} m at {CROSS_HEIGHT:g} m in LOITER, 3 m/s crosswind"
+    with SitlRun(gps, _cross_cfg(), instance=inst,
+                 pilot=ScriptedPilot(authority=False, correct_drift=False, mode=MODE_LOITER),
+                 extra_params={**CROSS_PARAMS, "SIM_WIND_SPD": 3.0, "SIM_WIND_DIR": 90, "SIM_WIND_T": 1}) as r:
+        if not gps:
+            r.run(150, until=lambda s: s.supervisor.state == State.READY and s.supervisor.status()["failing_checks"]
+                  and all("LOITER" in f for f in s.supervisor.status()["failing_checks"]))
+            reply = r.supervisor.request_cross(CROSS_DISTANCE, CROSS_HEIGHT)
+            return _cross_finish(name, r, {"refused, naming the GPS": not reply.ok and "GPS" in reply.message,
+                                           "never armed": r.vehicle.max_z < 0.05}, f"refused: {reply.message[:140]}")
+        start(r)
+        reply = r.supervisor.request_cross(CROSS_DISTANCE, CROSS_HEIGHT)
+        assert reply.ok, reply.message
+        r.pilot.at(r.clock() + 2.0, "authority ON", lambda p: setattr(p, "authority", True))
+        r.run(90, until=lambda s: s.supervisor.state in (State.LANDING, State.LANDED, State.PASSIVE, State.FAULT))
+        reason = r.supervisor.land_reason or r.supervisor.last_outcome
+        r.settle(60)
+        along, off = _along_off(r)
+        return _cross_finish(name, r, {
+            "cruised to the far side and settled": "hold of 2 s done" in reason,
+            "landed within 1.5 m of 9 m along": abs(along - CROSS_DISTANCE) <= 1.5,
+            "stayed within 1 m of the line": abs(off) <= 1.0,
+            "landed and disarmed": "landed and disarmed" in r.supervisor.last_outcome,
+        }, f"{reason}; landed {along:.1f} m along, {off:+.2f} m off the line, max {r.vehicle.max_z:.2f} m; "
+           f"{r.supervisor.last_outcome}", along_m=round(along, 2), off_line_m=round(off, 2))
+
+
+def cross_authority_off(gps: bool, inst: int) -> Outcome:
+    """Authority off mid-cruise: the pitch override stops at once and LOITER brakes; the pilot lands by hand."""
+    with SitlRun(True, _cross_cfg(), instance=inst,
+                 pilot=ScriptedPilot(authority=False, correct_drift=False, mode=MODE_LOITER),
+                 extra_params=CROSS_PARAMS) as r:
+        start(r)
+        reply = r.supervisor.request_cross(CROSS_DISTANCE, CROSS_HEIGHT)
+        assert reply.ok, reply.message
+        r.pilot.at(r.clock() + 2.0, "authority ON", lambda p: setattr(p, "authority", True))
+        assert r.run_to_state(State.CRUISE, 40), r.supervisor.status()
+        r.run(4.0)
+        a0, _ = _along_off(r)
+        r.pilot.authority = False
+        r.run(4.0)
+        a1, _ = _along_off(r)
+        passive = r.supervisor.state == State.PASSIVE
+        pilot_lands(r, 0.5)
+        r.settle(90)
+        return _cross_finish("Cross: authority off mid-cruise", r, {
+            "went PASSIVE": passive,
+            "stopped within 2 m": a1 - a0 <= 2.0,
+        }, f"{a1 - a0:.2f} m after authority off; {r.supervisor.last_outcome}", braking_m=round(a1 - a0, 2))
+
+
+cross_authority_off.gps_settings = (True,)
+
 SCENARIOS: List[Callable[[bool, int], Outcome]] = [
     full_hop, supervisor_killed, telemetry_freeze, authority_off, mode_changed, low_battery, climb_timeout,
     altitude_ceiling, radio_loss, baro_bad, baro_frozen, robot_server_crash, wind_pilot_corrects, wind_drift_uncorrected,
     loiter_hover, loiter_gps_lost, arm_test, lossy_link, gps_glitch, gps_lost, motor_weak, loop_stall, service_hop, gemini_hop, stop_during_hop, session_five_hops,
+    cross_fountain, cross_authority_off,
 ]
 
 

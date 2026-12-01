@@ -57,6 +57,7 @@ Each command prints its checklist before opening the port:
 .venv/bin/python -m flight.service --serial /dev/ttyACM0 --props-off-battery-unplugged        # bench: props off, no battery
 .venv/bin/python -m flight.service --serial /dev/ttyACM0 --supervised-flight-test             # only during a supervised flight test
 .venv/bin/python -m flight.service --udp 14550                                                # ArduPilot SITL on localhost
+.venv/bin/python -m flight.service ... --cross                                             # also allow crosses (D-cross-1, docs/TEST_CARD_cross.md)
 ```
 `--serial` without one of the two flags is refused, and so is `SerialTransport(...)` without `hardware=`.
 
