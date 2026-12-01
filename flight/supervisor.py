@@ -262,6 +262,10 @@ class Supervisor:
                 "fault_reason": self.fault_reason,
                 "pilot_action": (self.pilot_action or None) if self.state == State.LANDING else None,
                 "recent_events": [f"{e[0]:.2f} {e[1]}: {e[2]}" for e in list(self.events)[-8:]],
+                # ArduPilot's own words (PreArm reasons, failsafes), newest last: say why it won't arm
+                "ardupilot_messages": list(t.status_texts[-6:]),
+                # ArduPilot's own words (PreArm reasons, failsafes), newest last: say why it won't arm
+                "ardupilot_messages": list(t.status_texts[-6:]),
             }
 
     # ================================================================ the loop
