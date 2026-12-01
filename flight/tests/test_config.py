@@ -2,7 +2,7 @@
 
 import pytest
 
-from flight.config import DEFAULT, FlightConfig, mode_name
+from flight.config import DEFAULT, MODE_ALT_HOLD, MODE_LAND, MODE_LOITER, MODE_STABILIZE, FlightConfig, mode_name
 
 
 def test_defaults_validate():
@@ -43,3 +43,12 @@ def test_every_field_is_marked_a_proposal():
 
 def test_mode_names():
     assert mode_name(2) == "ALT_HOLD" and mode_name(9) == "LAND" and mode_name(None) == "unknown"
+
+
+def test_flight_modes_only_height_holding_modes():
+    """D-mode-1: the throttle override means 'climb/hold' only in ALT_HOLD and LOITER."""
+    assert DEFAULT.flight_modes == (MODE_ALT_HOLD, MODE_LOITER)
+    DEFAULT.with_(flight_modes=(MODE_ALT_HOLD,)).validate()
+    for bad in ((), (MODE_STABILIZE,), (MODE_ALT_HOLD, MODE_LAND)):
+        with pytest.raises(ValueError, match="flight_modes"):
+            DEFAULT.with_(flight_modes=bad).validate()

@@ -29,31 +29,45 @@ def test_safety_list_and_config_agree():
 def test_lab1_board_problems_are_found_and_the_proposal_fixes_them():
     live = parse_param_file(ROOT / "params" / "live_lab1.parm")
     now = " | ".join(C.layout_problems(live))
-    assert "FLTMODE_CH is 6" in now and "RC5_OPTION 153 (Arm/Disarm)" in now
+    assert "RC5_OPTION 153 (Arm/Disarm)" in now and f"kill_channel {DEFAULT.kill_channel}" in now
     changes, _ = proposals(live, load_safety_list())
-    assert C.layout_problems(C.after(live, changes)) == []
+    # what's left is the advisory about the ch5 arm/disarm switch, which the team keeps (2026-11-30)
+    left = C.layout_problems(C.after(live, changes))
+    assert len(left) == 1 and "RC5_OPTION 153 (Arm/Disarm)" in left[0]
+
+
+M, K, A = DEFAULT.mode_channel, DEFAULT.kill_channel, DEFAULT.authority_channel
+SPARE = next(c for c in range(5, 13) if c not in (M, K, A))
+GOOD = {"FLTMODE_CH": M, f"RC{K}_OPTION": 31, f"RC{A}_OPTION": 46}
 
 
 @pytest.mark.parametrize("params, words", [
-    ({"FLTMODE_CH": 5, "RC5_OPTION": 153, "RC6_OPTION": 31, "RC7_OPTION": 46}, "refuses to arm"),
-    ({"FLTMODE_CH": 5, "RC6_OPTION": 0, "RC7_OPTION": 46}, "kill_channel 6"),
-    ({"FLTMODE_CH": 5, "RC6_OPTION": 31, "RC7_OPTION": 46, "RC8_OPTION": 46}, "second authority"),
-    ({"FLTMODE_CH": 5, "RC6_OPTION": 31, "RC7_OPTION": 46, "RC3_OPTION": 18}, "stick channel"),
+    ({**GOOD, f"RC{M}_OPTION": 153}, "refuses to arm"),
+    ({**GOOD, f"RC{K}_OPTION": 0}, f"kill_channel {K}"),
+    ({**GOOD, f"RC{SPARE}_OPTION": 46}, "second authority"),
+    ({**GOOD, "RC3_OPTION": 18}, "stick channel"),
 ])
 def test_layout_problems(params, words):
     assert any(words in p for p in C.layout_problems(params))
 
 
+def test_the_boards_layout_has_no_problem_but_the_arm_switch_note():
+    """2026-11-30 board: ch5 arm/disarm (153), ch6 modes, ch7 kill (31), ch8 authority (46)."""
+    board = {"FLTMODE_CH": 6, "RC5_OPTION": 153, "RC7_OPTION": 31, "RC8_OPTION": 46}
+    left = C.layout_problems(board)
+    assert len(left) == 1 and "RC5_OPTION 153" in left[0]
+
+
 def test_remap_rewrites_the_yaml_and_config_consistently():
-    y = C.remap_yaml(C.YAML.read_text(), mode=6, kill=8, authority=7)
-    c = C.remap_config(C.CONFIG.read_text(), mode=6, kill=8, authority=7)
-    assert "- name: RC8_OPTION\n  value: 31" in y and "- name: RC7_OPTION\n  value: 46" in y
-    assert "- name: RC6_OPTION\n  value: 0" in y and "- name: FLTMODE_CH\n  value: 6" in y
-    assert "mode_channel: int = 6  # PROPOSAL" in c and "kill_channel: int = 8  # PROPOSAL" in c
-    assert "authority_channel: int = 7  # PROPOSAL" in c
+    y = C.remap_yaml(C.YAML.read_text(), mode=5, kill=8, authority=6)
+    c = C.remap_config(C.CONFIG.read_text(), mode=5, kill=8, authority=6)
+    assert "- name: RC8_OPTION\n  value: 31" in y and "- name: RC6_OPTION\n  value: 46" in y
+    assert "- name: RC5_OPTION\n  value: 0" in y and "- name: FLTMODE_CH\n  value: 5" in y
+    assert "mode_channel: int = 5  # PROPOSAL" in c and "kill_channel: int = 8  # PROPOSAL" in c
+    assert "authority_channel: int = 6  # PROPOSAL" in c
     # same text in, same text out when nothing moves
-    assert C.remap_yaml(C.YAML.read_text(), 5, 6, 7) == C.YAML.read_text()
-    assert C.remap_config(C.CONFIG.read_text(), 5, 6, 7) == C.CONFIG.read_text()
+    assert C.remap_yaml(C.YAML.read_text(), M, K, A) == C.YAML.read_text()
+    assert C.remap_config(C.CONFIG.read_text(), M, K, A) == C.CONFIG.read_text()
 
 
 def test_set_refuses_bad_layouts():

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from flight.config import DEFAULT
 from flight.fake_vehicle import DEFAULT_PARAMS
 from flight.params.check import compare, diff_all, golden_vs_proposed, main, parse_param_text
 from flight.params.safety import load_safety_list
@@ -18,14 +19,14 @@ def test_every_entry_is_complete():
         assert "Verify the name for the installed version" in p.verify, p.name
     names = [p.name for p in SAFETY]
     assert len(names) == len(set(names))
-    for must in ("RC_OVERRIDE_TIME", "FS_GCS_ENABLE", "FS_GCS_TIMEOUT", "RC7_OPTION", "RC6_OPTION", "SYSID_MYGCS",
+    for must in ("RC_OVERRIDE_TIME", "FS_GCS_ENABLE", "FS_GCS_TIMEOUT", f"RC{DEFAULT.authority_channel}_OPTION", f"RC{DEFAULT.kill_channel}_OPTION", "SYSID_MYGCS",
                  "FS_THR_ENABLE", "BATT_FS_LOW_ACT", "FENCE_ALT_MAX", "ANGLE_MAX", "LAND_REPOSITION"):
         assert must in names
 
 
 def test_key_proposals():
     by = {p.name: p for p in SAFETY}
-    assert by["FS_GCS_ENABLE"].value == 5 and by["RC7_OPTION"].value == 46 and by["RC_OVERRIDE_TIME"].value == 1.0
+    assert by["FS_GCS_ENABLE"].value == 5 and by[f"RC{DEFAULT.authority_channel}_OPTION"].value == 46 and by["RC_OVERRIDE_TIME"].value == 1.0
     assert by["SYSID_MYGCS"].alt_name == "MAV_GCS_SYSID"
     assert by["PILOT_SPEED_UP"].alt_name == "PILOT_SPD_UP" and by["PILOT_SPEED_UP"].alt_value == 2.5
 

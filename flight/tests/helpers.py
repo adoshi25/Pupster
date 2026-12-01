@@ -8,7 +8,15 @@ from flight.config import DEFAULT, MODE_ALT_HOLD
 from flight.telemetry import EKF_ATTITUDE, EKF_POS_VERT_ABS, EKF_VELOCITY_VERT, AltitudeReading, PupperReport, Telemetry
 
 NOW = 1000.0
-RC_GOOD = (1500, 1500, 1500, 1500, 1500, 1000, 2000, 1500)  # ch6 kill low = RUN, ch7 authority high
+def _rc_good() -> tuple:
+    """Sticks centred, mode switch mid, kill low = RUN, authority high: on config.py's channels."""
+    rc = [1500] * max(8, DEFAULT.kill_channel, DEFAULT.authority_channel, DEFAULT.mode_channel)
+    rc[DEFAULT.kill_channel - 1] = 1000
+    rc[DEFAULT.authority_channel - 1] = 2000
+    return tuple(rc)
+
+
+RC_GOOD = _rc_good()
 
 
 def good(**changes) -> Telemetry:
@@ -37,3 +45,4 @@ def rc_with(channel: int, pwm: int, base=RC_GOOD) -> tuple:
 
 PUPPER_OK = PupperReport(True, "flight pose, upright", NOW - 0.5)
 CFG = DEFAULT
+MODE_CH, KILL_CH, AUTH_CH = DEFAULT.mode_channel, DEFAULT.kill_channel, DEFAULT.authority_channel

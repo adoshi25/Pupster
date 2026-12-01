@@ -31,7 +31,7 @@ from typing import Callable, Deque, Dict, List, Optional, Protocol, Sequence, Tu
 
 from . import envelope as E
 from .clock import Clock
-from .config import MODE_ALT_HOLD, MODE_LAND, FlightConfig, mode_name
+from .config import MODE_ALT_HOLD, MODE_LAND, MODE_LOITER, FlightConfig, mode_name
 from .telemetry import LANDED_ON_GROUND, PackState, PupperReport, Telemetry
 
 log = logging.getLogger("flight.supervisor")
@@ -118,6 +118,7 @@ class Supervisor:
         self.saw_authority_off = False
         self.arm_sent_at: Optional[float] = None
         self.mode_switch_at_start: Optional[int] = None  # mode switch position when authority went on
+        self.flight_mode: int = MODE_ALT_HOLD  # the pilot's mode at authority-on (D-mode-1); the hop stays in it
         self.takeoff_gps: Optional[Tuple[float, float]] = None
         self.hold_started: Optional[float] = None
         self.land_reason = ""
@@ -354,10 +355,11 @@ class Supervisor:
                 return
             self.arm_sent_at = None
             self.mode_switch_at_start = E.mode_switch_position(t.rc(self.cfg.mode_channel))
-            self._to(State.ARMING, "authority switched on freshly; preflight passed")
+            self.flight_mode = t.mode
+            self._to(State.ARMING, f"authority switched on freshly; preflight passed; hop in {mode_name(t.mode)}")
 
     def _tick_arming(self, t: Telemetry, now: float) -> None:
-        why = E.passive_reason(t, self.cfg, (MODE_ALT_HOLD,), self.mode_switch_at_start)
+        why = E.passive_reason(t, self.cfg, (self.flight_mode,), self.mode_switch_at_start)
         if why:
             self._to_passive(why)
             return
@@ -430,7 +432,7 @@ class Supervisor:
         return False
 
     def _tick_climb(self, t: Telemetry, now: float) -> None:
-        if self._flight_checks(t, (MODE_ALT_HOLD,)):
+        if self._flight_checks(t, (self.flight_mode,)):
             return
         lead = min(self.cfg.hold_lead_max_m, max(0.0, t.climb_mps or 0.0) * self.cfg.hold_lead_s)
         if t.altitude is not None and t.altitude.value_m + lead >= self.height_m:
@@ -446,7 +448,7 @@ class Supervisor:
         self.link.send_throttle(self.cfg.climb_pwm)
 
     def _tick_hold(self, t: Telemetry, now: float) -> None:
-        if self._flight_checks(t, (MODE_ALT_HOLD,)):
+        if self._flight_checks(t, (self.flight_mode,)):
             return
         if now - (self.hold_started or now) >= self.hold_s:
             self._to_landing(f"hold of {self.hold_s:g} s done")
@@ -456,7 +458,7 @@ class Supervisor:
     def _tick_landing(self, t: Telemetry, now: float) -> None:
         if t.mode == MODE_LAND:
             self.land_confirmed = True
-        allowed = (MODE_LAND,) if self.land_confirmed else (MODE_ALT_HOLD, MODE_LAND)
+        allowed = (MODE_LAND,) if self.land_confirmed else (self.flight_mode, MODE_LAND)
         why = E.passive_reason(t, self.cfg, allowed, self.mode_switch_at_start)
         if why:
             self._to_passive(why)

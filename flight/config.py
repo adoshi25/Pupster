@@ -17,6 +17,7 @@ from typing import Tuple
 # ArduPilot docs, see ASSUMPTIONS.md.
 MODE_STABILIZE = 0
 MODE_ALT_HOLD = 2
+MODE_LOITER = 5
 MODE_LAND = 9
 MODE_NAMES = {0: "STABILIZE", 1: "ACRO", 2: "ALT_HOLD", 3: "AUTO", 4: "GUIDED", 5: "LOITER", 6: "RTL",
               9: "LAND", 16: "POSHOLD", 17: "BRAKE"}
@@ -50,9 +51,9 @@ class FlightConfig:
     throttle_channel: int = 3  # PROPOSAL: ArduPilot default RCMAP_THROTTLE
     yaw_channel: int = 4  # PROPOSAL: ArduPilot default RCMAP_YAW (only used if allow_yaw_override)
     allow_yaw_override: bool = False  # PROPOSAL: off; yaw (turn_in_air) is a later, separate decision
-    mode_channel: int = 5  # PROPOSAL: FLTMODE_CH 5 (read-only for the supervisor)
-    kill_channel: int = 6  # PROPOSAL: RC6_OPTION = 31 Motor Emergency Stop (read-only)
-    authority_channel: int = 7  # PROPOSAL: RC7_OPTION = 46 RC Override Enable (read-only)
+    mode_channel: int = 6  # PROPOSAL: FLTMODE_CH 6 (read-only for the supervisor)
+    kill_channel: int = 7  # PROPOSAL: RC7_OPTION = 31 Motor Emergency Stop (read-only)
+    authority_channel: int = 8  # PROPOSAL: RC8_OPTION = 46 RC Override Enable (read-only)
     rc_min_channels: int = 7  # PROPOSAL: 4 sticks + mode + kill + authority
     switch_high_pwm: int = 1800  # PROPOSAL: ArduPilot treats an aux switch above 1800 as high
     switch_low_pwm: int = 1200  # PROPOSAL: ... and below 1200 as low
@@ -151,6 +152,10 @@ class FlightConfig:
     gps_max_hdop: float = 2.0  # PROPOSAL: HDOP 2.0 or better (GPS_RAW_INT.eph / 100)
     gps_drift_radius_m: float = 3.0  # PROPOSAL: LAND if a healthy GPS shows >3 m from the takeoff point
     gps_max_age_s: float = 1.0  # PROPOSAL: GPS older than 1 s doesn't count as healthy
+    # D-mode-1: the pilot's hop mode. Both hold height on the throttle stick the same way (centre = hold, above
+    # the deadzone = climb), so the supervisor's throttle override means the same in each. LOITER also holds
+    # position on GPS (the team's outdoor flights); it is only accepted with a healthy GPS at authority-on.
+    flight_modes: Tuple[int, ...] = (MODE_ALT_HOLD, MODE_LOITER)  # PROPOSAL (D-mode-1)
 
     # ------------------------------------------------------------- service
     service_host: str = "127.0.0.1"  # fixed: localhost only, never change
@@ -172,6 +177,8 @@ class FlightConfig:
     def validate(self) -> None:
         """Refuse a config that would make the hop unsafe or meaningless."""
         problems = []
+        if not self.flight_modes or not set(self.flight_modes) <= {MODE_ALT_HOLD, MODE_LOITER}:
+            problems.append("flight_modes must be ALT_HOLD and/or LOITER: other modes don't hold height on the throttle stick")
         if self.service_host not in ("127.0.0.1", "localhost", "::1"):
             problems.append(f"service_host must be localhost, not {self.service_host!r}")
         if self.throttle_channel in (self.mode_channel, self.kill_channel, self.authority_channel):

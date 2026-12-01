@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from ..config import MODE_ALT_HOLD, MODE_LAND, MODE_STABILIZE
+from ..config import MODE_ALT_HOLD, MODE_LAND, MODE_LOITER, MODE_STABILIZE
 from ..fake_vehicle import ScriptedPilot
 from ..supervisor import State
 from .harness import SitlRun
@@ -377,6 +377,61 @@ def wind_drift_uncorrected(gps: bool, inst: int) -> Outcome:
         return finish("Wind drift, the pilot doesn't correct", r, checks, summary)
 
 
+# D-mode-1: the team's outdoor mode. LOITER on the mode switch's middle slot, and a compass (the board had
+# COMPASS_ENABLE 0 in lab 1; LOITER flights since mean that changed: re-dump the parameters to confirm).
+LOITER_PARAMS = {"FLTMODE5": 5, "FLTMODE6": 5, "COMPASS_ENABLE": 1}  # as on the board (2026-11-30)
+
+
+def loiter_hover(gps: bool, inst: int) -> Outcome:
+    """The pilot selects LOITER. With GPS: a hop in 4 m/s of wind nobody corrects; LOITER should hold the spot
+    (the ALT_HOLD row drifts past 3 m and lands early). Without GPS: refused before anything moves."""
+    with SitlRun(gps, instance=inst, pilot=ScriptedPilot(authority=False, correct_drift=False, mode=MODE_LOITER),
+                 extra_params={**LOITER_PARAMS, "SIM_WIND_SPD": 4.0, "SIM_WIND_DIR": 270, "SIM_WIND_T": 1}) as r:
+        name = "Hover in LOITER, 4 m/s wind, the pilot doesn't correct"
+        if not gps:
+            # wait until the GPS is the only thing missing (parameters read, firmware known), then ask
+            r.run(150, until=lambda s: s.supervisor.state == State.READY
+                  and [f for f in s.supervisor.status()["failing_checks"]] != []
+                  and all("LOITER" in f for f in s.supervisor.status()["failing_checks"]))
+            reply = r.supervisor.request_hop(HOP_HEIGHT, HOP_HOLD)
+            return finish(name, r, {
+                "refused, naming the GPS": not reply.ok and "LOITER needs a healthy GPS" in reply.message,
+                "never armed": r.vehicle.max_z < 0.05,
+            }, f"refused: {reply.message[:140]}")
+        start(r)
+        hop_and_hand_over(r)
+        r.run(40, until=lambda s: s.supervisor.state in (State.LANDING, State.LANDED, State.PASSIVE, State.FAULT))
+        reason = r.supervisor.land_reason or r.supervisor.last_outcome
+        d_land = r.vehicle.distance_from_takeoff()
+        r.settle(60)
+        d_end = r.vehicle.distance_from_takeoff()
+        return finish(name, r, {
+            "the hold finished (no early landing)": "hold of 3 s done" in reason,
+            "held its spot in the wind (under 1 m)": max(d_land, d_end) < 1.0,
+            "landed and disarmed": "landed and disarmed" in r.supervisor.last_outcome,
+        }, f"{reason}; {d_land:.2f} m from takeoff at LAND, {d_end:.2f} m at the end; "
+           f"{r.supervisor.last_outcome}", completed_hold="hold of 3 s done" in reason)
+
+
+def loiter_gps_lost(gps: bool, inst: int) -> Outcome:
+    """GPS lost while hovering in LOITER (SIM_GPS1_ENABLE 0): ArduPilot's EKF failsafe should land (FS_EKF_ACTION 1)."""
+    with SitlRun(True, instance=inst, pilot=ScriptedPilot(authority=False, mode=MODE_LOITER),
+                 extra_params=LOITER_PARAMS) as r:
+        start(r)
+        hop_and_hand_over(r)
+        in_hold(r)
+        r.set_sim("SIM_GPS1_ENABLE", 0)
+        r.run(30, until=lambda s: s.supervisor.state in (State.LANDING, State.LANDED, State.PASSIVE, State.FAULT))
+        mid = f"{r.supervisor.state.value}: {r.supervisor.land_reason or r.supervisor.status().get('passive_reason', '')}"
+        r.settle(90)
+        return finish("GPS lost while hovering in LOITER", r, {
+            "the hop ended (landing, or PASSIVE to ArduPilot's own LAND)": r.supervisor.state in (State.LANDED, State.PASSIVE),
+        }, f"{mid}; then {r.supervisor.state.value}: {r.supervisor.last_outcome}")
+
+
+loiter_gps_lost.gps_settings = (True,)
+
+
 def lossy_link(gps: bool, inst: int) -> Outcome:
     """10% of the supervisor's reads and writes lost at random for the whole hop (a busy Pi, a bad USB lead).
     It may land early (the safe direction), but must not do anything else wrong."""
@@ -706,7 +761,7 @@ session_five_hops.slow = True  # not in the default run: python -m flight.sitl.s
 SCENARIOS: List[Callable[[bool, int], Outcome]] = [
     full_hop, supervisor_killed, telemetry_freeze, authority_off, mode_changed, low_battery, climb_timeout,
     altitude_ceiling, radio_loss, baro_bad, baro_frozen, robot_server_crash, wind_pilot_corrects, wind_drift_uncorrected,
-    lossy_link, gps_glitch, gps_lost, motor_weak, loop_stall, service_hop, gemini_hop, stop_during_hop, session_five_hops,
+    loiter_hover, loiter_gps_lost, lossy_link, gps_glitch, gps_lost, motor_weak, loop_stall, service_hop, gemini_hop, stop_during_hop, session_five_hops,
 ]
 
 

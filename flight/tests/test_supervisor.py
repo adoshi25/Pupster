@@ -12,7 +12,7 @@ from flight.config import DEFAULT, MODE_ALT_HOLD, MODE_LAND, MODE_STABILIZE
 from flight.supervisor import State, Supervisor
 from flight.telemetry import LANDED_IN_AIR, LANDED_ON_GROUND, AltitudeReading
 
-from .helpers import good, rc_with, with_gps
+from .helpers import good, rc_with, with_gps, AUTH_CH, KILL_CH, MODE_CH
 
 DT = 0.05
 
@@ -30,8 +30,9 @@ class FakeLink:
 
     def telemetry(self):
         t = replace(self.t, now=self.clock())
-        # like ArduPilot (A26): with authority on (RC7 high), RC_CHANNELS shows our throttle override on ch3
-        if self.last_throttle is not None and len(t.rc_channels) >= 7 and t.rc_channels[6] > 1700 and self.echo:
+        # like ArduPilot (A26): with authority on (authority channel high), RC_CHANNELS shows our throttle override on ch3
+        if (self.last_throttle is not None and len(t.rc_channels) >= AUTH_CH and t.rc_channels[AUTH_CH - 1] > 1700
+                and self.echo):
             ch = list(t.rc_channels)
             ch[2] = self.last_throttle
             t = replace(t, rc_channels=tuple(ch))
@@ -85,7 +86,7 @@ class Rig:
         assert self.sup.state == State.READY, self.sup.status()
 
     def authority(self, on):
-        self.link.set(rc_channels=rc_with(7, 2000 if on else 1000))
+        self.link.set(rc_channels=rc_with(AUTH_CH, 2000 if on else 1000))
 
     def to_arming(self):
         self.ready()
@@ -255,7 +256,7 @@ def test_preflight_rechecked_at_authority_on():
     r.sup.request_hop(0.5, 3)
     r.authority(False)
     r.tick()
-    r.link.set(rc_channels=rc_with(6, 2000, rc_with(7, 2000)))  # kill switch flipped to STOP, authority on
+    r.link.set(rc_channels=rc_with(KILL_CH, 2000, rc_with(AUTH_CH, 2000)))  # kill switch flipped to STOP, authority on
     r.tick()
     assert r.sup.state == State.READY and "kill switch" in r.sup.last_outcome
 
@@ -596,7 +597,7 @@ def test_pilot_moving_mode_switch_is_passive_before_the_heartbeat_says_so():
     r = Rig()
     r.to_hold()
     n = len(r.link.calls)
-    r.link.set(rc_channels=rc_with(5, 1000, base=r.link.t.rc_channels))  # heartbeat still says ALT_HOLD
+    r.link.set(rc_channels=rc_with(MODE_CH, 1000, base=r.link.t.rc_channels))  # heartbeat still says ALT_HOLD
     r.tick()
     assert r.sup.state == State.PASSIVE and "mode switch" in r.sup.passive_reason
     assert r.link.kinds(n) == ["release"]

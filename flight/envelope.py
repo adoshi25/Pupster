@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Iterable, List, Optional, Sequence
 
-from .config import MODE_ALT_HOLD, FlightConfig, mode_name
+from .config import MODE_ALT_HOLD, MODE_LOITER, FlightConfig, mode_name
 from .telemetry import (EKF_UNINITIALIZED, EKF_ATTITUDE, EKF_POS_VERT_ABS, EKF_VELOCITY_VERT,
                         AltitudeReading, PackState, PupperReport, Telemetry, distance_m)
 
@@ -164,9 +164,14 @@ def check_kill_switch(t: Telemetry, cfg: FlightConfig) -> Reason:
     return None
 
 
-def check_mode_althold(t: Telemetry, cfg: FlightConfig) -> Reason:
-    if t.mode != MODE_ALT_HOLD:
-        return f"flight mode is {mode_name(t.mode)}; the safety pilot must select ALT_HOLD"
+def check_flight_mode(t: Telemetry, cfg: FlightConfig) -> Reason:
+    """The pilot's mode must be one the supervisor flies in (D-mode-1); LOITER only with a healthy GPS."""
+    allowed = " or ".join(mode_name(m) for m in cfg.flight_modes)
+    if t.mode not in cfg.flight_modes:
+        return f"flight mode is {mode_name(t.mode)}; the safety pilot must select {allowed}"
+    if t.mode == MODE_LOITER and not gps_healthy(t, cfg):
+        return (f"LOITER needs a healthy GPS (3D fix, {cfg.gps_min_satellites}+ satellites, HDOP <= {cfg.gps_max_hdop:g})"
+                + ("; indoors, select ALT_HOLD" if MODE_ALT_HOLD in cfg.flight_modes else ""))
     return None
 
 
@@ -289,7 +294,7 @@ def preflight_reasons(t: Telemetry, cfg: FlightConfig, *, param_differences: Opt
         check_kill_switch(t, cfg),
         check_prearm(t),
         check_sticks_centred(t, params or {}),
-        check_mode_althold(t, cfg),
+        check_flight_mode(t, cfg),
         check_disarmed(t, cfg),
         check_pupper(pupper, t.now, cfg),
         check_loop_timing(worst_loop_period_s, cfg),
