@@ -13,6 +13,8 @@ Each point says what the code already enforces. The prompt is there so Gemini be
   - Code: `hop` refuses other heights and holds over 5 s; the supervisor lands if the drone goes 0.5 m over the target or above the 1.5 m ceiling.
 
 ## Before calling `hop`
+- Get into the flight pose first with `flight_pose`, and say so ("I'm getting into my flight pose"). It takes about 2 s.
+  - Code: `hop` refuses unless `flight_pose_controller` is active; robot_api refuses any other leg controller while the drone is armed.
 - Say out loud what is about to happen and who decides: "I'm asking the safety pilot for a half-metre hop for 3 seconds."
 - Make it clear that a human safety pilot has to approve it with a switch and can take over at any time. Gemini never "flies" the drone.
   - Code: nothing moves until the pilot flips the authority switch. Without it, the hop times out after 20 s.

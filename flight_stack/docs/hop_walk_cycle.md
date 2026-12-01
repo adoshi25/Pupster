@@ -53,8 +53,8 @@ Almost all of this exists:
   a hop is under way the robot holds the flight pose and refuses motion (commit 1ed3dde, for TA review).
 
 Missing pieces, all on the robot side:
-1. **The flight pose controller doesn't exist** (`flight_pose_options.md`, option B recommended).
-   Without it the legs have no defined behaviour while armed.
+1. **The flight pose controller** now exists (`ros/flight_pose_controller`, option B), checked on mock
+   hardware only. It needs a TA review and the stand test (step 5) before anything flies.
 2. **A walking policy that walks well with 5 kg aboard.** `wideCoM` (v2) walks in sim and on the
    robot, but shakily; v3 (steadier stance) is being trained now.
 3. **The pack under the belly** (`pack_under_pupper.md`): landing loads it, sitting crushes it.
