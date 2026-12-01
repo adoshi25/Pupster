@@ -273,7 +273,7 @@ def check_prearm(t: Telemetry) -> Reason:
 def preflight_reasons(t: Telemetry, cfg: FlightConfig, *, param_differences: Optional[Sequence[str]],
                       ground_altitudes: Sequence[float], pupper: Optional[PupperReport],
                       worst_loop_period_s: Optional[float], pack: Optional[PackState] = None,
-                      params: Optional[dict] = None) -> List[str]:
+                      params: Optional[dict] = None, arm_test: bool = False) -> List[str]:
     """Every preflight check that fails, in a fixed order. Empty list = clear to ask for authority.
 
     The authority switch is checked separately (it must be turned on freshly,
@@ -286,8 +286,9 @@ def preflight_reasons(t: Telemetry, cfg: FlightConfig, *, param_differences: Opt
         check_params(param_differences),
         check_telemetry_fresh(t, cfg.preflight_telemetry_max_age_s, cfg.preflight_heartbeat_max_age_s),
         check_ekf(t, cfg, cfg.preflight_telemetry_max_age_s),
-        check_baro(t, cfg, ground_altitudes),
-        check_ground_altitude(t, cfg),
+        # the height checks guard a takeoff; a props-off arm test never leaves the ground
+        None if arm_test else check_baro(t, cfg, ground_altitudes),
+        None if arm_test else check_ground_altitude(t, cfg),
         check_battery_rest(t, cfg),
         check_pack(t, cfg, pack),
         check_rc_link(t, cfg),

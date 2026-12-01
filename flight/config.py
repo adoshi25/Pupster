@@ -75,6 +75,9 @@ class FlightConfig:
 
     # ------------------------------------------------------------- the hop (§5)
     allowed_heights_m: Tuple[float, ...] = (0.5,)  # PROPOSAL: start with 0.5 m only (§7)
+    # Props-off ARM TEST (2026-11-30, the user's 'say fly, the motors arm'): > 0 = a hop request only arms, holds
+    # minimum throttle (the motors spin at idle) for this many seconds and disarms; it never climbs. 0 = real hops.
+    arm_test_s: float = 0.0  # PROPOSAL: set only by flight.service --props-off-arm-test
     max_hold_s: float = 5.0  # PROPOSAL: hold at most 5 s (§7)
     min_hold_s: float = 0.0  # PROPOSAL: a zero hold is allowed (climb then land)
     wait_authority_s: float = 20.0  # PROPOSAL: authority off->on within 20 s of the request (§5)
@@ -107,7 +110,9 @@ class FlightConfig:
     preflight_heartbeat_max_age_s: float = 1.5  # PROPOSAL: heartbeat younger than 1.5 s: ArduPilot's default is 1 Hz (A28, D-link-1)
     preflight_telemetry_max_age_s: float = 1.0  # PROPOSAL: attitude/altitude/battery/EKF/RC younger than 1 s
     battery_cells: int = 6  # fixed: 6S (22.2 V nominal), confirmed by the student (5200 mAh 100C pack)
-    battery_rest_min_v_per_cell: float = 4.0  # PROPOSAL: a resting (disarmed) pack at or above 4.0 V/cell (~80%+ charged) to arm
+    # Team decision 2026-11-30: arm from 23.5 V resting (3.92 V/cell, ~65% charged), the board's BATT_ARM_VOLT. Was 4.0.
+    # Caution: the mAh land mark assumes a near-full pack at boot; the voltage sag and floor rules still land a low pack.
+    battery_rest_min_v_per_cell: float = 23.5 / 6  # PROPOSAL, team decision D-bat-10: 23.5 V for 6S at rest to arm
     baro_steady_window_s: float = 2.0  # PROPOSAL: on the ground, look at the last 2 s of altitude...
     baro_steady_max_spread_m: float = 0.3  # PROPOSAL: ... it must stay within 0.3 m peak to peak
     ground_max_abs_alt_m: float = 0.5  # PROPOSAL: on the ground the relative altitude reads within 0.5 m of zero
@@ -178,6 +183,8 @@ class FlightConfig:
     def validate(self) -> None:
         """Refuse a config that would make the hop unsafe or meaningless."""
         problems = []
+        if not (self.arm_test_s == 0.0 or 2.0 <= self.arm_test_s <= 10.0):
+            problems.append("arm_test_s must be 0 (real hops) or 2 to 10 s")
         if not self.flight_modes or not set(self.flight_modes) <= {MODE_ALT_HOLD, MODE_LOITER}:
             problems.append("flight_modes must be ALT_HOLD and/or LOITER: other modes don't hold height on the throttle stick")
         if self.service_host not in ("127.0.0.1", "localhost", "::1"):

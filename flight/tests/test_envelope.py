@@ -146,12 +146,12 @@ def test_ground_altitude(a, ok):
 from flight.telemetry import PackState  # noqa: E402
 
 
-@pytest.mark.parametrize("volts, ok", [(25.0, True), (24.0, True), (23.99, False)])
-def test_battery_rest(volts, ok):  # 4.0 V/cell x 6 = 24.0 V
+@pytest.mark.parametrize("volts, ok", [(25.0, True), (23.76, True), (23.5, True), (23.49, False)])
+def test_battery_rest(volts, ok):  # team decision 2026-11-30 (D-bat-10): 23.5 V for 6S, the board's BATT_ARM_VOLT
     r = E.check_battery_rest(good(battery_v=volts), CFG)
     assert (r is None) == ok
     if not ok:
-        assert "4 V/cell" in r and "24.0 V" in r
+        assert "23.5 V" in r
 
 
 @pytest.mark.parametrize("volts, ok", [(22.0, True), (19.81, True), (19.8, False), (18.0, False)])

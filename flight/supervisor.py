@@ -46,12 +46,13 @@ class State(str, Enum):
     CLIMB = "CLIMB"
     HOLD = "HOLD"
     LANDING = "LANDING"
+    ARM_TEST = "ARM_TEST"  # props off: armed on the ground, idling, then disarm (cfg.arm_test_s)
     LANDED = "LANDED"
     PASSIVE = "PASSIVE"
     FAULT = "FAULT"
 
 
-SENDING_STATES = {State.ARMING, State.CLIMB, State.HOLD, State.LANDING}  # the only states that send commands
+SENDING_STATES = {State.ARMING, State.CLIMB, State.HOLD, State.LANDING, State.ARM_TEST}  # the only states that send commands
 AIRBORNE_STATES = {State.CLIMB, State.HOLD, State.LANDING}
 GROUND_STATES = {State.DISCONNECTED, State.CONNECTED, State.READY, State.LANDED}
 DISCONNECT_AFTER_S = 3.0  # on the ground, no heartbeat this long = DISCONNECTED
@@ -119,6 +120,7 @@ class Supervisor:
         self.arm_sent_at: Optional[float] = None
         self.mode_switch_at_start: Optional[int] = None  # mode switch position when authority went on
         self.motor_full: int = cfg.motor_saturation_pwm  # this board's 'no thrust left' output (motor_full_pwm)
+        self.arm_test_until: float = 0.0  # ARM_TEST: when to disarm
         self.flight_mode: int = MODE_ALT_HOLD  # the pilot's mode at authority-on (D-mode-1); the hop stays in it
         self.takeoff_gps: Optional[Tuple[float, float]] = None
         self.hold_started: Optional[float] = None
@@ -158,6 +160,10 @@ class Supervisor:
             wait = f"{self.cfg.wait_authority_s:g} s"
             how = ("switch authority ON" if self.saw_authority_off
                    else "switch authority OFF and back ON (it must be a fresh action)")
+            if self.cfg.arm_test_s > 0:
+                return Reply(True, f"accepted (props-off ARM TEST): waiting for the safety pilot to {how} ({wait}). "
+                                   f"Then the motors arm and spin at idle for {self.cfg.arm_test_s:g} s, and disarm. "
+                                   "It never climbs. Check flight_status for the outcome.")
             return Reply(True, f"accepted: waiting for the safety pilot to {how} ({wait}). Then it arms, climbs to "
                                f"{height_m:g} m, holds {hold_s:g} s and lands. Check flight_status for the outcome.")
 
@@ -168,6 +174,9 @@ class Supervisor:
             if s in (State.CLIMB, State.HOLD):
                 self._to_landing("land requested")
                 return Reply(True, "landing now (LAND mode, throttle at minimum)")
+            if s == State.ARM_TEST:
+                self.arm_test_until = self.clock()  # disarm now
+                return Reply(True, "arm test: disarming now")
             if s == State.ARMING:
                 self._to_landing("land requested during arming")
                 return Reply(True, "hop cancelled during arming; disarming / landing")
@@ -374,6 +383,11 @@ class Supervisor:
             self._to_landing(f"aborted while arming: {pupper}")
             return
         self.link.send_throttle(self.cfg.throttle_min_pwm)
+        if t.armed and self.cfg.arm_test_s > 0:
+            self.arm_test_until = now + self.cfg.arm_test_s
+            self._to(State.ARM_TEST, f"armed (props-off arm test): idling {self.cfg.arm_test_s:g} s at minimum throttle")
+            self.link.send_throttle(self.cfg.throttle_min_pwm)
+            return
         if t.armed:
             self.takeoff_gps = (t.gps_lat_deg, t.gps_lon_deg) if E.gps_healthy(t, self.cfg) else None
             self._vertical.clear()
@@ -490,6 +504,29 @@ class Supervisor:
             self._last_disarm_cmd = now
             self._event("on the ground: backup disarm sent")
 
+    def _tick_arm_test(self, t: Telemetry, now: float) -> None:
+        """Props off, on the ground: minimum throttle (the motors spin at idle), then disarm. Never climbs."""
+        if t.armed is False:
+            self.disarmed_at = now
+            self.last_outcome = (f"arm test done: armed, motors idled {self.cfg.arm_test_s:g} s, disarmed"
+                                 if now >= self.arm_test_until else "arm test: disarmed early (kill switch?)")
+            self._to(State.LANDED, self.last_outcome)
+            return
+        why = E.passive_reason(t, self.cfg, (self.flight_mode,), self.mode_switch_at_start)
+        if why:
+            self._to_passive(why)
+            return
+        if E.check_link_alive(t, self.cfg):
+            self.arm_test_until = min(self.arm_test_until, now)  # telemetry in doubt: disarm now
+        self.link.send_throttle(self.cfg.throttle_min_pwm)
+        if now >= self.arm_test_until and now - self._last_disarm_cmd >= self.cfg.disarm_retry_s:
+            self.link.disarm()  # on the ground with throttle at minimum: ArduPilot accepts it
+            self._last_disarm_cmd = now
+        if now > self.arm_test_until + 5.0:
+            self.link.release_overrides()
+            self.pilot_action = "arm test: ArduPilot didn't disarm; pilot, KILL switch (or the arm knob) to stop the motors"
+            self._fault(self.pilot_action)
+
     def _check_stuck_on_ground(self, t: Telemetry, now: float, ardupilot_landed: bool) -> None:
         """D-land-1: down by every measure we have, but ArduPilot's land detector hasn't fired (it then refuses
         our disarm). Only the pilot can stop it: say so once, loudly."""
@@ -513,7 +550,7 @@ class Supervisor:
         return E.preflight_reasons(t, self.cfg, param_differences=self.param_differences,
                                    ground_altitudes=self._ground_window(t.now), pupper=self.pupper,
                                    worst_loop_period_s=worst, pack=self.pack(t.now),
-                                   params=dict(getattr(self.link, "params", {})))
+                                   params=dict(getattr(self.link, "params", {})), arm_test=self.cfg.arm_test_s > 0)
 
     def _track_pack(self, t: Telemetry, now: float) -> None:
         used = t.battery_used_mah

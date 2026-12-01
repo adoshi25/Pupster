@@ -446,6 +446,32 @@ def loiter_gps_lost(gps: bool, inst: int) -> Outcome:
 loiter_gps_lost.gps_settings = (True,)
 
 
+def arm_test(gps: bool, inst: int) -> Outcome:
+    """Props-off ARM TEST (flight.service --props-off-arm-test): a hop request arms, idles at minimum throttle for
+    arm_test_s, and disarms. It must never climb; ArduPilot must accept the GCS disarm on the ground."""
+    from ..config import DEFAULT
+    with SitlRun(gps, cfg=DEFAULT.with_(arm_test_s=5.0), instance=inst) as r:
+        start(r)
+        hop_and_hand_over(r)
+        armed_at, ground, rise = [], [r.vehicle.z], [0.0]
+
+        def watch(s):
+            if s.vehicle.armed:
+                if not armed_at:
+                    armed_at.append(s.clock())
+                rise[0] = max(rise[0], s.vehicle.z - ground[0])
+            elif not armed_at:
+                ground[0] = s.vehicle.z  # the true height sitting on the ground, just before arming
+        r.observers.append(watch)
+        r.run(40, until=lambda s: s.supervisor.state in (State.LANDED, State.FAULT, State.PASSIVE) and not s.vehicle.armed)
+        outcome = r.supervisor.last_outcome
+        return finish("Props-off arm test: arm, idle 5 s, disarm", r, {
+            "armed": bool(armed_at),
+            "never left the ground (rose under 0.05 m while armed)": rise[0] < 0.05,
+            "disarmed by the supervisor after the idle": "arm test done" in outcome,
+        }, f"{outcome}; rose {rise[0]:.3f} m while armed (true height on the ground {ground[0]:.2f} m)")
+
+
 def lossy_link(gps: bool, inst: int) -> Outcome:
     """10% of the supervisor's reads and writes lost at random for the whole hop (a busy Pi, a bad USB lead).
     It may land early (the safe direction), but must not do anything else wrong."""
@@ -781,7 +807,7 @@ session_five_hops.slow = True  # not in the default run: python -m flight.sitl.s
 SCENARIOS: List[Callable[[bool, int], Outcome]] = [
     full_hop, supervisor_killed, telemetry_freeze, authority_off, mode_changed, low_battery, climb_timeout,
     altitude_ceiling, radio_loss, baro_bad, baro_frozen, robot_server_crash, wind_pilot_corrects, wind_drift_uncorrected,
-    loiter_hover, loiter_gps_lost, lossy_link, gps_glitch, gps_lost, motor_weak, loop_stall, service_hop, gemini_hop, stop_during_hop, session_five_hops,
+    loiter_hover, loiter_gps_lost, arm_test, lossy_link, gps_glitch, gps_lost, motor_weak, loop_stall, service_hop, gemini_hop, stop_during_hop, session_five_hops,
 ]
 
 

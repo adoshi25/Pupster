@@ -81,15 +81,20 @@ def main(argv=None) -> int:
     ap.add_argument("--port", required=True, help="serial port (named, never auto-detected)")
     ap.add_argument("--baud", type=int, default=115200)
     ap.add_argument("--out", required=True, help="output .parm file")
-    ap.add_argument("--props-off-battery-unplugged", action="store_true",
-                    help="required: confirms the bench condition (no battery, nothing can spin)")
+    bench = ap.add_mutually_exclusive_group()
+    bench.add_argument("--props-off-battery-unplugged", action="store_true",
+                       help="confirms the bench condition (no battery, nothing can spin)")
+    bench.add_argument("--props-off-battery-in", action="store_true",
+                       help="confirms the props are off with the drone battery IN (as inventory and rc_listen allow: "
+                            "a parameter read sends nothing that can spin a motor)")
     args = ap.parse_args(argv)
-    if not args.props_off_battery_unplugged:
-        print("refused: pass --props-off-battery-unplugged on the bench (drone battery unplugged)")
+    if not (args.props_off_battery_unplugged or args.props_off_battery_in):
+        print("refused: pass --props-off-battery-unplugged (or --props-off-battery-in) once the props are OFF")
         return 2
-    from .serial_transport import BENCH, open_serial
+    from .serial_transport import BENCH, BENCH_POWERED, open_serial
 
-    with open_serial(args.port, args.baud, hardware=BENCH, timeout=0.05) as port:
+    mode = BENCH_POWERED if args.props_off_battery_in else BENCH
+    with open_serial(args.port, args.baud, hardware=mode, timeout=0.05) as port:
         res = dump_params(port)
     with open(args.out, "w") as f:
         f.write(to_parm(res["params"]))
