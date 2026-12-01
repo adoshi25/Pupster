@@ -52,6 +52,7 @@ def gemini_controllers():
         params[t.controller] = {"ros__parameters": {**kind, **controller_params(t, base)}}
         if t.walks:  # a trick that walks in its own stance: its walking policy too
             params[t.walk_controller] = {"ros__parameters": {**kind, **walk_policy_params(t, base)}}
+    params.update(flight_pose_params())
     # The course config writes paths as $(find-pkg-share pkg)/...; the spawner's
     # parameter file isn't substituted, so expand them here.
     for entry in params.values():
@@ -74,6 +75,21 @@ def gemini_controllers():
     # After the course's own controllers, and checked one by one: see spawn_controllers.py.
     spawn = HERE.parent / "spawn_controllers.py"
     return [ExecuteProcess(cmd=["python3", "-u", str(spawn), str(TRICK_PARAMS), *params], output="both")]
+
+
+def flight_pose_params() -> dict:
+    """Flying Pupper (TA review): flight_pose_controller, loaded inactive like the tricks. robot_api
+    switches to it before a hop and refuses to leave it while the drone is armed. Its package is built
+    in ~/flight_stack/ros_ws (start.sh sources it); without it, nothing is added and hops are refused
+    ("Pupper is not in its flight pose")."""
+    from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
+
+    try:
+        share = Path(get_package_share_directory("flight_pose_controller"))
+    except PackageNotFoundError:
+        return {}
+    spec = yaml.safe_load((share / "config" / "flight_pose_controller.yaml").read_text())
+    return {"flight_pose_controller": spec["flight_pose_controller"]}
 
 
 def camera_white_balance():

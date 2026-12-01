@@ -86,6 +86,7 @@ LOCOMOTION_CONTROLLER = WALK_CONTROLLER
 LOCOMOTION = "locomotion"  # the locomotion policy holds the legs (following or not)
 MOTORS_IDLE = "motors idle"  # no controller holds the legs: Pupper lies down
 FALLEN = "fallen"  # a tilt e-stop latched: the motors only damp until a safe stand-up
+FLIGHT_POSE = "flight pose"  # Flying Pupper (TA review): flight_pose_controller holds the legs still for a hop
 # gemini_walk holds the default pose for init_duration, then fades the policy in
 # over fade_in_duration (the course default controller's 2 s + 2 s); reference
 # tricks are refused until then. WALK_READY_S (tricks.py) is that wait.
@@ -450,6 +451,8 @@ class Robot:
         trick's walking policy is that trick's state too."""
         if controller is None:
             return MOTORS_IDLE
+        if controller == FLIGHT_POSE_CONTROLLER:
+            return FLIGHT_POSE
         for t in self.tricks.values():
             if t.kind == "policy" and (t.controller == controller or (t.walks and t.walk_controller == controller)):
                 return t

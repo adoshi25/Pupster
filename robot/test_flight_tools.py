@@ -82,7 +82,8 @@ async def flight_tools() -> None:
     rig = ready_rig()
     try:
         decls = {d["name"]: d for d in tools.declarations(rig.ts)}
-        check("flight_status, hop and land are offered to Gemini", {"flight_status", "hop", "land"} <= set(decls),
+        check("flight_status, flight_pose, hop and land are offered to Gemini",
+              {"flight_status", "flight_pose", "hop", "land"} <= set(decls),
               f"declared: {sorted(decls)}")
         hop_d = decls["hop"]
         check("hop's height is an enum with only 0.5 for now",
@@ -209,6 +210,39 @@ async def flight_tools() -> None:
         check("... the supervisor is told Pupper isn't ready, and no hop is asked",
               ("pupper", False) == fake.calls[-1][:2] and not [c for c in fake.calls if c[0] == "hop"],
               f"calls {fake.calls}")
+    finally:
+        rig.close()
+
+    # flight_pose gets Pupper into the pose, and then hop's own check passes
+    rig = T.Rig()
+    try:
+        fake = FakeFlight()
+        flight.set_flight_client(fake)
+        rig.robot.controllers[flight.FLIGHT_POSE_CONTROLLER] = "inactive"
+        rig.imu(tilt_deg=2)
+        res = await tools.call(rig.ts, "flight_pose", {})
+        check("flight_pose is accepted and queued", res.ok and "queued" in res.message, f"got {res}")
+        check("... and Pupper will be in the flight pose afterwards",
+              rig.ts.state_after_queue == flight.FLIGHT_POSE, f"state_after_queue {rig.ts.state_after_queue}")
+        await rig.settle()
+        check("... the flight pose controller holds the legs, and nothing else does",
+              rig.robot.active() == {flight.FLIGHT_POSE_CONTROLLER} or
+              [c for c in rig.robot.active() if c in rig.ts.leg_controllers] == [flight.FLIGHT_POSE_CONTROLLER],
+              f"active: {rig.robot.active()}")
+        check("... and robot.state_now is FLIGHT_POSE", rig.ts.state_now == flight.FLIGHT_POSE, f"{rig.ts.state_now}")
+        rig.imu(tilt_deg=2)  # the fake clock moved on while the pose settled; the real IMU streams all the time
+        ok, why = await flight.pupper_ready(rig.ts)
+        check("... so hop's Pupper check passes", ok, why)
+        res = await tools.call(rig.ts, "flight_pose", {})
+        check("asking again says it's already in the pose", res.ok and "already" in res.message, f"got {res}")
+        res = await tools.call(rig.ts, "move", {"direction": "forward", "duration": 1.0})
+        await rig.settle()
+        check("a move afterwards (drone not armed) leaves the pose for walking",
+              res.ok and T.LOCOMOTION_CONTROLLER in rig.robot.active(), f"got {res}; active {rig.robot.active()}")
+        rig.ts.following = True
+        res = await tools.call(rig.ts, "flight_pose", {})
+        check("flight_pose refuses while following, and says how to fix it",
+              not res.ok and "follow" in res.message, f"got {res}")
     finally:
         rig.close()
 

@@ -28,7 +28,7 @@ import re
 import sys
 from pathlib import Path
 
-from robot_api import MOTORS_IDLE, Result, Robot  # noqa: F401
+from robot_api import FELL_MESSAGE, FLIGHT_POSE, MOTORS_IDLE, Result, Robot, flight_armed  # noqa: F401
 from tool_registry import Param, tool
 
 # The heights the supervisor allows (its config: allowed_heights_m). Start with only 0.5 m.
@@ -37,6 +37,8 @@ MAX_HOLD_S = 5.0  # the supervisor's max_hold_s
 # A fixed leg pose held by a simple position controller while armed (DESIGN.md §8). It
 # doesn't exist yet: its name is a placeholder until the TAs pick or write one.
 FLIGHT_POSE_CONTROLLER = "flight_pose_controller"
+# flight_stack/ros/flight_pose_controller/config: transition_s 2.0, plus a little settling.
+FLIGHT_POSE_READY_S = 2.3
 
 _client = None  # set_flight_client() replaces it (the desk tests use a fake)
 log = logging.getLogger("behaviors")
@@ -49,6 +51,33 @@ _reporter = None  # the task that keeps reporting Pupper's readiness during a ho
 PUPPER_BATTERY_SCRIPT = Path("/home/pi/pupperv3-monorepo/robot/utils/check_batt_voltage.py")  # = server.BATTERY_SCRIPT
 PUPPER_BATTERY_MIN_V = 17.5  # PROPOSAL (TA's call): 3.5 V/cell on the script's 5-cell pack, above its 16.5 V warning
 PUPPER_BATTERY_TIMEOUT_S = 3.0  # the script imports Blinka, which is slow-ish
+
+
+async def flight_pose(robot: Robot) -> Result:
+    """Get ready for a hop: the flight pose controller takes the legs and holds them still.
+
+    Now: refuse while fallen or following (a person must turn follow off, the same rule as hop's
+    preflight), and say so if already in the pose. Later (the job): check for a fall again, switch to
+    the controller, and wait while it moves the legs into the pose. Pupper then stays in FLIGHT_POSE
+    until another motion takes the legs, which robot_api refuses while the drone is armed.
+    """
+    if robot.fallen:
+        return Result(False, FELL_MESSAGE)
+    if robot.following:
+        return Result(False, "follow mode is on; turn it off first (follow with enabled false), then get into the flight pose")
+    if robot.state_after_queue == FLIGHT_POSE:
+        return Result(True, "already in the flight pose (or about to be); ready for a hop")
+
+    async def job() -> Result:
+        if robot.fallen:
+            return Result(False, FELL_MESSAGE)
+        res = await robot.switch_to(FLIGHT_POSE_CONTROLLER)
+        if not res.ok:
+            return Result(False, f"could not get into the flight pose: {res.message}")
+        await robot.sleep(FLIGHT_POSE_READY_S)
+        return Result(True, "Pupper holds its flight pose; ready for a hop")
+
+    return await robot.queue("flight pose", job, FLIGHT_POSE_READY_S, then=FLIGHT_POSE)
 
 
 async def read_pupper_battery_v() -> tuple:
@@ -248,9 +277,19 @@ async def flight_status_tool(robot: Robot) -> Result:
 
 
 @tool(
+    "flight_pose",
+    "Get Pupper ready to fly: it stands still in its flight pose, legs held, which hop needs. Call it"
+    " before hop, after telling the user. It takes about 2 seconds. Any later motion (move, a trick,"
+    " stand_up) leaves the pose, but not while the drone is armed.",
+)
+async def flight_pose_tool(robot: Robot) -> Result:
+    return await flight_pose(robot)
+
+
+@tool(
     "hop",
     "Pupper is attached under a drone. Ask for one short pilot-supervised hop: arm, climb to the height,"
-    " hold, land, disarm. Before calling, tell the user what is about to happen, e.g. \"Asking the safety"
+    " hold, land, disarm. Pupper must be in its flight pose first (call flight_pose). Before calling, tell the user what is about to happen, e.g. \"Asking the safety"
     " pilot for a half-metre hop for 3 seconds\"." + FLIGHT_RULES + " It replies at once: either accepted"
     " (waiting up to 20 s for the safety pilot) or refused with the reason. Never retry a refusal unless the"
     " user asks; tell them the reason. Call flight_status for the outcome.",

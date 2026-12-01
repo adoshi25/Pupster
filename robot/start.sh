@@ -14,6 +14,10 @@ free_port() {  # stop whatever is serving port 8000 (an older robot server)
   return 0
 }
 ROS="source /opt/ros/jazzy/setup.bash; source $HOME/pupperv3-monorepo/ros2_ws/install/local_setup.bash; export ROS_LOCALHOST_ONLY=1"
+# Flying Pupper (TA review): the flight pose controller, built in ~/flight_stack/ros_ws (flight_stack/ros/).
+# Without that build nothing changes: the launch simply doesn't load it, and every hop is refused.
+FLIGHT_WS="$HOME/flight_stack/ros_ws/install/local_setup.bash"
+[ -f "$FLIGHT_WS" ] && ROS="$ROS; source $FLIGHT_WS"
 
 [ -f "$REPO/web/dist/index.html" ] || { echo "Missing $REPO/web/dist: run robot/setup.sh first (it builds the web app)"; exit 1; }
 if [ $KIOSK = 1 ] && [ ! -s "$KEY_FILE" ]; then
