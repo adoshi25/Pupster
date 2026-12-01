@@ -291,12 +291,18 @@ def main(argv=None) -> None:
     hw.add_argument("--props-off-battery-unplugged", action="store_true", help="with --serial: bench mode")
     hw.add_argument("--supervised-flight-test", action="store_true",
                     help="with --serial: only when the student says a supervised flight test is under way")
+    hw.add_argument("--props-off-arm-test", action="store_true",
+                    help="with --serial: PROPS OFF. A hop request only arms, idles the motors a few seconds and "
+                         "disarms; it never climbs (the student asked for it)")
     p.add_argument("--baud", type=int, default=115200, help="with --serial")
     p.add_argument("--gps", action="store_true", help="fake vehicle: with a GPS")
     p.add_argument("--state-file", type=Path, default=DEFAULT_STATE_FILE)
     args = p.parse_args(argv)
-    if args.serial and not (args.props_off_battery_unplugged or args.supervised_flight_test):
-        p.error("--serial needs --props-off-battery-unplugged (bench) or --supervised-flight-test")
+    if args.serial and not (args.props_off_battery_unplugged or args.supervised_flight_test or args.props_off_arm_test):
+        p.error("--serial needs --props-off-battery-unplugged (bench), --props-off-arm-test or --supervised-flight-test")
+    if args.props_off_arm_test and not args.serial:
+        p.error("--props-off-arm-test goes with --serial")
+    cfg = DEFAULT.with_(arm_test_s=5.0) if args.props_off_arm_test else DEFAULT
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 
     from .link import MavLink
@@ -316,8 +322,10 @@ def main(argv=None) -> None:
     else:
         if args.serial:
             from .hw.serial_transport import BENCH, SUPERVISED_FLIGHT_TEST, SerialTransport
-            transport = SerialTransport(args.serial, args.baud,
-                                        hardware=SUPERVISED_FLIGHT_TEST if args.supervised_flight_test else BENCH)
+            armed_mode = args.supervised_flight_test or args.props_off_arm_test  # both can arm the motors
+            transport = SerialTransport(args.serial, args.baud, hardware=SUPERVISED_FLIGHT_TEST if armed_mode else BENCH)
+            if args.props_off_arm_test:
+                print("PROPS-OFF ARM TEST: a hop request arms, idles the motors 5 s and disarms. Props OFF.")
         else:
             transport = UdpTransport(args.udp)
         golden = {}  # no golden file loaded: preflight will refuse ("not in the golden file")
@@ -326,10 +334,10 @@ def main(argv=None) -> None:
             from .params.check import parse_param_file
             golden = parse_param_file(golden_file)
     from .params.check import compare
-    link = MavLink(transport, DEFAULT, monotonic)
-    sup = Supervisor(link, DEFAULT, monotonic, param_names=request_names(safety),
+    link = MavLink(transport, cfg, monotonic)
+    sup = Supervisor(link, cfg, monotonic, param_names=request_names(safety),
                      param_check=lambda live: compare(live, golden, safety))
-    svc = FlightService(sup, link, DEFAULT, state_file=args.state_file, step_extra=step_extra).start()
+    svc = FlightService(sup, link, cfg, state_file=args.state_file, step_extra=step_extra).start()
     print(f"flight service on http://{svc.address[0]}:{svc.address[1]}  (token in {svc.state_file})")
     import signal
 

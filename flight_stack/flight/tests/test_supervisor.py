@@ -577,10 +577,10 @@ def test_land_timeout_faults_and_hands_back_throttle():
 def test_status_lists_failing_checks():
     r = Rig()
     r.ready()
-    r.link.set(battery_v=23.5)
+    r.link.set(battery_v=23.4)  # under the 23.5 V arm minimum (D-bat-10)
     r.tick()  # status reads the snapshot taken at the last tick
     s = r.sup.status()
-    assert s["state"] == "READY" and any("4 V/cell" in f for f in s["failing_checks"])
+    assert s["state"] == "READY" and any("23.5 V" in f for f in s["failing_checks"])
     assert s["pack"]["land_mark_mah"] == 3640 and s["pack"]["capacity_mah"] == 5200
     assert s["mode"] == "ALT_HOLD" and s["gps_healthy"] is False
 
@@ -782,3 +782,69 @@ def test_arm_waits_for_ardupilot_to_show_minimum_throttle():
     r2.to_arming()
     r2.tick(0.6)
     assert ("arm",) in r2.link.calls
+
+
+# ------------------------------------------------------------------ props-off arm test (2026-11-30)
+ARM_TEST = DEFAULT.with_(arm_test_s=5.0)
+
+
+def _armed_arm_test():
+    r = Rig(ARM_TEST)
+    r.ready()
+    reply = r.sup.request_hop(0.5, 3.0)
+    assert reply.ok and "ARM TEST" in reply.message and "never climbs" in reply.message, reply.message
+    r.authority(False); r.tick(); r.authority(True); r.tick()
+    assert r.sup.state == State.ARMING
+    r.tick(0.6)
+    assert ("arm",) in r.link.calls
+    r.link.set(armed=True)  # on the ground: landed_state stays on the ground
+    r.tick()
+    assert r.sup.state == State.ARM_TEST, r.sup.status()
+    return r
+
+
+def test_arm_test_arms_idles_then_disarms_and_never_climbs():
+    r = _armed_arm_test()
+    r.tick(4.5)
+    assert r.sup.state == State.ARM_TEST and ("disarm",) not in r.link.calls
+    assert r.link.last_throttle == DEFAULT.throttle_min_pwm  # idle: minimum throttle only, never the climb step
+    assert all(c != ("throttle", DEFAULT.climb_pwm) for c in r.link.calls)
+    r.tick(0.6)
+    assert ("disarm",) in r.link.calls
+    r.link.set(armed=False)
+    r.tick()
+    assert r.sup.state == State.LANDED and "arm test done" in r.sup.last_outcome
+
+
+def test_arm_test_skips_only_the_height_checks():
+    r = Rig(ARM_TEST)
+    r.ready()
+    r.link.set(altitude=AltitudeReading(1.1, "global_position_int.relative_alt", 0.05))  # the room's pressure pulses
+    r.tick()
+    failing = r.sup.status()["failing_checks"]
+    assert not any("altitude" in f or "barometer" in f for f in failing), failing
+    r.link.set(battery_v=23.0)  # but the battery (and everything else) still counts
+    r.tick()
+    assert any("23.5 V" in f for f in r.sup.status()["failing_checks"])
+    normal = Rig()
+    normal.ready()
+    normal.link.set(altitude=AltitudeReading(1.1, "global_position_int.relative_alt", 0.05))
+    normal.tick()
+    assert any("relative altitude" in f for f in normal.sup.status()["failing_checks"])
+
+
+def test_arm_test_authority_off_hands_over_and_land_disarms_at_once():
+    r = _armed_arm_test()
+    r.authority(False)
+    r.tick()
+    assert r.sup.state == State.PASSIVE
+    r = _armed_arm_test()
+    assert r.sup.request_land().ok
+    r.tick()
+    assert ("disarm",) in r.link.calls
+
+
+def test_arm_test_not_disarmed_asks_for_the_kill_switch():
+    r = _armed_arm_test()
+    r.tick(11.0)  # ArduPilot never reports disarmed
+    assert r.sup.state == State.FAULT and "KILL" in (r.sup.fault_reason or "")
