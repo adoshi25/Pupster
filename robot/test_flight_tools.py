@@ -114,8 +114,8 @@ async def flight_tools() -> None:
               {"flight_status", "flight_pose", "hop", "land"} <= set(decls),
               f"declared: {sorted(decls)}")
         hop_d = decls["hop"]
-        check("hop's height is an enum with only 0.5 for now",
-              hop_d["parameters"]["properties"]["height"].get("enum") == ["0.5"], f"got {hop_d['parameters']}")
+        check("hop's height is an enum with only 0.5 and 1.0",
+              hop_d["parameters"]["properties"]["height"].get("enum") == ["0.5", "1.0"], f"got {hop_d['parameters']}")
         words = hop_d["description"].lower()
         check("hop's description says: explicit request only, safety pilot, check flight_status, no retries",
               all(w in words for w in ("explicitly", "safety pilot", "flight_status", "never retry")), words)
@@ -142,7 +142,7 @@ async def flight_tools() -> None:
               "Safety pilot, act now" in res.message and "KILL switch" in res.message, f"got {res}")
         fake.state.update(state="READY", pilot_action=None)
 
-        res = await tools.call(rig.ts, "hop", {"height": "1.0", "hold_seconds": 3})
+        res = await tools.call(rig.ts, "hop", {"height": "1.5", "hold_seconds": 3})
         check("a height outside the enum is refused by the registry, listing 0.5", not res.ok and "0.5" in res.message,
               f"got {res}")
         res = await tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 9})

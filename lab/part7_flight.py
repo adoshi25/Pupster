@@ -32,7 +32,7 @@ from robot_api import FELL_MESSAGE, FLIGHT_POSE, MOTORS_IDLE, Result, Robot, fli
 from tool_registry import Param, tool
 
 # The heights the supervisor allows (its config: allowed_heights_m). Start with only 0.5 m.
-FLIGHT_HEIGHTS = ["0.5"]
+FLIGHT_HEIGHTS = ["0.5", "1.0"]
 MAX_HOLD_S = 5.0  # the supervisor's max_hold_s
 # The cross (D-cross-1, flight.service --cross): fly forward over an obstacle, the way Pupper faces. The supervisor
 # checks these again (cross_heights_m, cross_min/max_distance_m); these only shape what Gemini can ask for.
@@ -356,7 +356,7 @@ async def flight_pose_tool(robot: Robot) -> Result:
     " pilot for a half-metre hop for 3 seconds\"." + FLIGHT_RULES + " It replies at once: either accepted"
     " (waiting up to 20 s for the safety pilot) or refused with the reason. Never retry a refusal unless the"
     " user asks; tell them the reason. Call flight_status for the outcome.",
-    height=Param("string", "Height in metres. Only 0.5 is allowed for now.", enum=FLIGHT_HEIGHTS),
+    height=Param("string", "Height in metres: 0.5 (default), or 1.0 if the user asks to go higher.", enum=FLIGHT_HEIGHTS),
     hold_seconds=Param("number", "How long to hover at the height, 0 to 5 seconds. Say 3 if the user doesn't."),
 )
 async def hop_tool(robot: Robot, height: str, hold_seconds: float) -> Result:

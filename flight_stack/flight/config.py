@@ -75,7 +75,7 @@ class FlightConfig:
     override_min_gap_s: float = 0.35  # PROPOSAL: at least 0.35 s between override messages (RC_FS_TIMEOUT + 0.15 s for jitter)
 
     # ------------------------------------------------------------- the hop (§5)
-    allowed_heights_m: Tuple[float, ...] = (0.5,)  # PROPOSAL: start with 0.5 m only (§7)
+    allowed_heights_m: Tuple[float, ...] = (0.5, 1.0)  # PROPOSAL: 0.5 m first; 1.0 m added 2026-12-01 after the first outdoor hop (student's call, D-height-1)
     # Props-off ARM TEST (2026-11-30, the user's 'say fly, the motors arm'): > 0 = a hop request only arms, holds
     # minimum throttle (the motors spin at idle) for this many seconds and disarms; it never climbs. 0 = real hops.
     arm_test_s: float = 0.0  # PROPOSAL: set only by flight.service --props-off-arm-test

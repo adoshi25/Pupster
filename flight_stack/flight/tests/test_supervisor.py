@@ -151,7 +151,7 @@ def test_hop_refusals_name_the_limit():
     r = Rig()
     assert "no link" in r.sup.request_hop(0.5, 3).message
     r.ready()
-    assert "allowed heights: [0.5]" in r.sup.request_hop(1.0, 3).message
+    assert "allowed heights: [0.5, 1.0]" in r.sup.request_hop(1.2, 3).message
     assert "0 to 5 s" in r.sup.request_hop(0.5, 9).message
     r.link.set(mode=MODE_STABILIZE)
     res = r.sup.request_hop(0.5, 3)

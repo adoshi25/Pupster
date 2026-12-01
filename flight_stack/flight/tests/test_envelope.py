@@ -404,7 +404,7 @@ def test_passive_reason():
 
 # ------------------------------------------------------------------ the request
 @pytest.mark.parametrize("h, hold, ok", [(0.5, 3, True), (0.5, 0, True), (0.5, 5, True), (0.5, 5.1, False),
-                                         (0.5, -1, False), (1.0, 3, False), (0.4, 3, False)])
+                                         (0.5, -1, False), (1.0, 3, True), (1.2, 3, False), (0.4, 3, False)])
 def test_hop_request(h, hold, ok):
     r = E.check_hop_request(h, hold, CFG)
     assert (r is None) == ok
