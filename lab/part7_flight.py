@@ -43,7 +43,7 @@ FLIGHT_POSE_READY_S = 2.3
 _client = None  # set_flight_client() replaces it (the desk tests use a fake)
 log = logging.getLogger("behaviors")
 REPORT_EVERY_S = 0.5  # the supervisor needs a Pupper report younger than 2 s to arm
-FLIGHT_STATES = {"WAIT_AUTHORITY", "ARMING", "CLIMB", "HOLD", "LANDING"}  # a hop is under way
+FLIGHT_STATES = {"WAIT_AUTHORITY", "ARMING", "CLIMB", "HOLD", "LANDING", "ARM_TEST"}  # a hop (or the props-off arm test) is under way
 _reporter = None  # the task that keeps reporting Pupper's readiness during a hop
 
 # Pupper's own battery, read the way robot/server.py's /system/status does: the monorepo script
