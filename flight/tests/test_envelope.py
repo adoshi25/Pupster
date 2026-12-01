@@ -429,3 +429,16 @@ def test_motor_saturation():
     assert E.check_motors([0.0, 0.4, 0.0, 0.0], CFG) is None
     r = E.check_motors([0.0, 0.0, 0.6, 0.0], CFG)
     assert r and "motor 3" in r and "1940 us" in r and "0.5 s" in r
+
+
+def test_motor_full_output_follows_the_board():
+    """D-motor-1 with the board's MOT_SPIN_MAX 0.9: its motors top out at 1900 us, under the old fixed 1940."""
+    board = {"MOT_PWM_MIN": 1000, "MOT_PWM_MAX": 2000, "MOT_SPIN_MAX": 0.9}
+    assert E.motor_full_pwm(board, CFG) == 1840  # 1900 minus the 60 us margin
+    assert E.motor_full_pwm({**board, "MOT_SPIN_MAX": 0.95}, CFG) == 1890
+    assert E.motor_full_pwm({**board, "MOT_SPIN_MAX": 1.0}, CFG) == CFG.motor_saturation_pwm  # never above the config
+    assert E.motor_full_pwm({}, CFG) == CFG.motor_saturation_pwm  # not read yet
+    assert E.motor_full_pwm({**board, "MOT_PWM_MIN": 0, "MOT_PWM_MAX": 0}, CFG) == CFG.motor_saturation_pwm  # RC3 range
+    msg = E.check_motors([0.0, 0.6, 0.0, 0.0], CFG, 1870)
+    assert msg and "motor 2" in msg and "1870 us" in msg
+    assert E.check_motors([0.0, 0.4, 0.0, 0.0], CFG, 1870) is None

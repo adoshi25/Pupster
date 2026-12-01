@@ -94,6 +94,7 @@ class FlightConfig:
     # D-motor-1 (SITL): one motor at 60% thrust pinned its output at MOT_SPIN_MAX (1949 us) and ArduPilot said nothing.
     motor_count: int = 4  # fixed: a quad (SERVO_OUTPUT_RAW servo1..4)
     motor_saturation_pwm: int = 1940  # PROPOSAL: at or above this a motor has no thrust left (spin max 0.95 = 1950 us)
+    motor_saturation_margin_pwm: int = 60  # PROPOSAL (SITL: a 60% motor on MOT_SPIN_MAX 0.9 hovered at 1833-1873 us, never 0.5 s above 1870): 'full' = the board's own top output (MOT_PWM_MIN + MOT_SPIN_MAX x range) minus this
     motor_saturation_s: float = 0.5  # PROPOSAL: ... for 0.5 s in CLIMB or HOLD -> LAND (weak motor, damaged prop, too heavy)
     stuck_ground_alt_m: float = 0.15  # PROPOSAL: in LAND, at or below 0.15 m ...
     stuck_ground_climb_mps: float = 0.15  # PROPOSAL: ... and |climb| under 0.15 m/s ...
@@ -214,6 +215,8 @@ class FlightConfig:
         if not (0.0 < self.alt_consistency_max_m <= 0.5 and 0.5 <= self.alt_consistency_window_s <= 2.0):
             problems.append("the altitude-vs-climb check needs a limit in (0, 0.5] m over a 0.5 to 2 s window, or a stuck "
                             "barometer climbs too far before it trips (D-baro-1)")
+        if not 5 <= self.motor_saturation_margin_pwm <= 100:
+            problems.append("motor_saturation_margin_pwm must be 5 to 100 us")
         if not (1800 <= self.motor_saturation_pwm <= 2000 and 0.1 <= self.motor_saturation_s <= 2.0):
             problems.append("motor saturation needs 1800-2000 us and 0.1-2 s (D-motor-1)")
         if self.max_tilt_deg > 45:

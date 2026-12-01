@@ -118,6 +118,7 @@ class Supervisor:
         self.saw_authority_off = False
         self.arm_sent_at: Optional[float] = None
         self.mode_switch_at_start: Optional[int] = None  # mode switch position when authority went on
+        self.motor_full: int = cfg.motor_saturation_pwm  # this board's 'no thrust left' output (motor_full_pwm)
         self.flight_mode: int = MODE_ALT_HOLD  # the pilot's mode at authority-on (D-mode-1); the hop stays in it
         self.takeoff_gps: Optional[Tuple[float, float]] = None
         self.hold_started: Optional[float] = None
@@ -425,7 +426,8 @@ class Supervisor:
         self._track_vertical(t)
         reasons = E.inflight_reasons(t, self.cfg, target_m=self.height_m, takeoff_gps=self.takeoff_gps,
                                      pupper=self.pupper, loop_period_s=self.last_period, pack=self.pack(),
-                                     vertical=list(self._vertical), motors_saturated_s=self._track_motors(t))
+                                     vertical=list(self._vertical), motors_saturated_s=self._track_motors(t),
+                                     motor_full_pwm=self.motor_full)
         if reasons:
             self._to_landing(reasons[0])
             return True
@@ -560,8 +562,9 @@ class Supervisor:
             self._motor_sat_since.clear()
             return []
         out = []
+        self.motor_full = E.motor_full_pwm(dict(getattr(self.link, "params", {})), self.cfg)
         for i, pwm in enumerate(t.motor_pwm):
-            if pwm >= self.cfg.motor_saturation_pwm:
+            if pwm >= self.motor_full:
                 since = self._motor_sat_since.setdefault(i, t.now)
                 out.append(t.now - since)
             else:

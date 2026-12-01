@@ -56,6 +56,20 @@ def hop_and_hand_over(r: SitlRun, after_s: float = 2.0) -> None:
     r.pilot.at(r.clock() + after_s, "authority ON", lambda p: setattr(p, "authority", True))
 
 
+def pilot_lands(r: SitlRun, after_s: float) -> None:
+    """The safety pilot lands it. With a LAND slot on the mode switch (FLTMODE6 9), by switching to it; the
+    board (2026-11-30) has none (Stab / AltHold / Loiter), so by hand: ALT_HOLD and the throttle stick low,
+    and ArduPilot disarms on the ground after DISARM_DELAY."""
+    if int(r.values.get("FLTMODE6", 0)) == MODE_LAND:
+        r.pilot.at(r.clock() + after_s, "mode switch to LAND", lambda p: setattr(p, "mode", MODE_LAND))
+        return
+
+    def by_hand(p):
+        p.mode, p.throttle = MODE_ALT_HOLD, 1100
+
+    r.pilot.at(r.clock() + after_s, "pilot lands by hand (ALT_HOLD, throttle low)", by_hand)
+
+
 def in_hold(r: SitlRun, seconds: float = 1.0) -> None:
     assert r.run_to_state(State.HOLD, 30), r.supervisor.status()
     r.run(seconds)
@@ -191,7 +205,7 @@ def authority_off(gps: bool, inst: int) -> Outcome:
             r.step()
             if back is None and r.vehicle.rc and r.vehicle.rc[2] == r.pilot.throttle:
                 back = r.clock() - t_off
-        r.pilot.at(r.clock() + 0.5, "mode switch to LAND", lambda p: setattr(p, "mode", MODE_LAND))
+        pilot_lands(r, 0.5)
         r.settle(60)
         after = sorted(set(r.sniffer.types_after(t_off + 0.2)))
         reason = r.supervisor.passive_reason or ""
@@ -213,7 +227,7 @@ def mode_changed(gps: bool, inst: int) -> Outcome:
         r.pilot.mode = MODE_STABILIZE
         r.run_to_state(State.PASSIVE, 1.0)
         reason = r.supervisor.passive_reason or ""
-        r.pilot.at(r.clock() + 1.0, "mode switch to LAND", lambda p: setattr(p, "mode", MODE_LAND))
+        pilot_lands(r, 1.0)
         r.settle(60)
         return finish("Mode changed by the pilot", r, {
             "PASSIVE": "STABILIZE" in reason or "moved the mode switch" in reason,
@@ -634,12 +648,16 @@ def gemini_hop(gps: bool, inst: int) -> Outcome:
             return real_report(ok, reason)
         svc.client.report_pupper = counted
         flight.set_flight_client(svc.client)
-        rig = T.Rig()
-        rig.robot.controllers[flight.FLIGHT_POSE_CONTROLLER] = "active"
-        rig.robot.controllers[T.LOCOMOTION_CONTROLLER] = "inactive"
-        rig.imu(tilt_deg=2)
+        import test_flight_tools as FT  # its Rig keeps the fake IMU streaming, as the real one does
+        rigs = []
 
         async def main():
+            # Built inside the loop that runs the tools, as on the robot (the server and Pupper's job queue share
+            # one loop): hop now queues the flight pose itself, and a rig made outside never ran its queue.
+            rig = FT.Rig()
+            rigs.append(rig)
+            rig.robot.controllers[flight.FLIGHT_POSE_CONTROLLER] = "inactive"  # standing: "Pupper, hover" gets the pose
+            rig.imu(tilt_deg=2)
             hop = await T.tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 3})
             r.pilot.at(r.clock() + 2.0, "authority ON", lambda p: setattr(p, "authority", True))
             end = r.clock() + 60
@@ -654,9 +672,11 @@ def gemini_hop(gps: bool, inst: int) -> Outcome:
             states = list(svc.states)
         finally:
             svc.close()
-            rig.close()
+            for rig in rigs:
+                rig.close()
         return finish("Gemini's hop and flight_status tools (part7) over HTTP", r, {
-            "hop tool accepted: waiting for the safety pilot": hop.ok and "waiting for the safety pilot" in hop.message,
+            "hop got into the flight pose, then was accepted": hop.ok and "flight pose" in hop.message
+            and "waiting for the safety pilot" in hop.message,
             "part7's reporter kept the supervisor fed (hop finished)": "hold of 3 s done" in r.supervisor.last_outcome,
             "flight_status reads the outcome": status.ok and "hold of 3 s done" in status.message,
         }, f"hop: {hop.message[:60]}...; {reports[0]} Pupper reports; states {' -> '.join(states)}; "
