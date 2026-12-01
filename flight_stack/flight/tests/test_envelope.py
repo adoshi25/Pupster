@@ -7,10 +7,10 @@ import math
 import pytest
 
 from flight import envelope as E
-from flight.config import MODE_LAND, MODE_STABILIZE
+from flight.config import MODE_ALT_HOLD, MODE_LAND, MODE_LOITER, MODE_STABILIZE
 from flight.telemetry import EKF_ATTITUDE, EKF_POS_VERT_ABS, EKF_UNINITIALIZED, EKF_VELOCITY_VERT, AltitudeReading, PupperReport
 
-from .helpers import CFG, NOW, PUPPER_OK, good, rc_with, with_gps
+from .helpers import CFG, NOW, PUPPER_OK, good, rc_with, with_gps, AUTH_CH, KILL_CH, MODE_CH
 
 ALT = "global_position_int.relative_alt"
 
@@ -79,10 +79,10 @@ def test_mode_switch_position(pwm, pos):
 
 def test_mode_switch_moved_is_passive():
     from .helpers import rc_with
-    t = good(rc_channels=rc_with(7, 2000))
+    t = good(rc_channels=rc_with(AUTH_CH, 2000))
     start = E.mode_switch_position(t.rc(CFG.mode_channel))
     assert E.passive_reason(t, CFG, (2,), start) is None
-    moved = good(rc_channels=rc_with(5, 1000, base=t.rc_channels))
+    moved = good(rc_channels=rc_with(MODE_CH, 1000, base=t.rc_channels))
     assert "moved the mode switch" in E.passive_reason(moved, CFG, (2,), start)
     assert E.passive_reason(moved, CFG.with_(watch_mode_switch=False), (2,), start) is None
 
@@ -228,23 +228,38 @@ def test_rc_link():
 
 @pytest.mark.parametrize("pwm, ok", [(1000, True), (1199, True), (1200, False), (1500, False), (2000, False)])
 def test_kill_switch(pwm, ok):
-    r = E.check_kill_switch(good(rc_channels=rc_with(6, pwm)), CFG)
+    r = E.check_kill_switch(good(rc_channels=rc_with(KILL_CH, pwm)), CFG)
     assert (r is None) == ok
     if not ok:
-        assert "channel 6" in r
+        assert f"channel {KILL_CH}" in r
 
 
 @pytest.mark.parametrize("pwm, expect", [(1801, True), (1800, None), (1500, None), (1199, False)])
 def test_authority_switch_positions(pwm, expect):
-    on = E.authority_on(good(rc_channels=rc_with(7, pwm)), CFG)
+    on = E.authority_on(good(rc_channels=rc_with(AUTH_CH, pwm)), CFG)
     # 1800 and 1500 are "middle": not high, so not on
     assert on == (expect if expect is not None else False)
 
 
 def test_mode_and_disarmed():
-    assert E.check_mode_althold(good(), CFG) is None
-    assert "STABILIZE" in E.check_mode_althold(good(mode=MODE_STABILIZE), CFG)
+    assert E.check_flight_mode(good(), CFG) is None
+    assert "STABILIZE" in E.check_flight_mode(good(mode=MODE_STABILIZE), CFG)
     assert "already armed" in E.check_disarmed(good(armed=True), CFG)
+
+
+def test_loiter_needs_a_healthy_gps():
+    """D-mode-1: LOITER holds position on GPS, so it is a hop mode only with a healthy GPS."""
+    assert E.check_flight_mode(with_gps(good(mode=MODE_LOITER)), CFG) is None
+    no_gps = E.check_flight_mode(good(mode=MODE_LOITER), CFG)
+    assert no_gps and "LOITER needs a healthy GPS" in no_gps and "ALT_HOLD" in no_gps
+    weak = E.check_flight_mode(with_gps(good(mode=MODE_LOITER), sats=5), CFG)
+    assert weak and "healthy GPS" in weak
+    # ALT_HOLD still works with or without GPS
+    assert E.check_flight_mode(with_gps(good()), CFG) is None
+    # a config that only allows ALT_HOLD refuses LOITER even with GPS
+    only_alt = CFG.with_(flight_modes=(MODE_ALT_HOLD,))
+    assert "must select ALT_HOLD" in E.check_flight_mode(with_gps(good(mode=MODE_LOITER)), only_alt)
+    assert "must select ALT_HOLD or LOITER" in E.check_flight_mode(good(mode=MODE_STABILIZE), CFG)
 
 
 # ------------------------------------------------------------------ Pupper and loop
@@ -382,7 +397,7 @@ def test_rc_flight():
 def test_passive_reason():
     allowed = (2,)
     assert E.passive_reason(good(), CFG, allowed) is None
-    assert "authority off" in E.passive_reason(good(rc_channels=rc_with(7, 1000)), CFG, allowed)
+    assert "authority off" in E.passive_reason(good(rc_channels=rc_with(AUTH_CH, 1000)), CFG, allowed)
     assert "STABILIZE" in E.passive_reason(good(mode=MODE_STABILIZE), CFG, allowed)
     assert E.passive_reason(good(mode=MODE_LAND), CFG, (2, 9)) is None
 
@@ -414,3 +429,16 @@ def test_motor_saturation():
     assert E.check_motors([0.0, 0.4, 0.0, 0.0], CFG) is None
     r = E.check_motors([0.0, 0.0, 0.6, 0.0], CFG)
     assert r and "motor 3" in r and "1940 us" in r and "0.5 s" in r
+
+
+def test_motor_full_output_follows_the_board():
+    """D-motor-1 with the board's MOT_SPIN_MAX 0.9: its motors top out at 1900 us, under the old fixed 1940."""
+    board = {"MOT_PWM_MIN": 1000, "MOT_PWM_MAX": 2000, "MOT_SPIN_MAX": 0.9}
+    assert E.motor_full_pwm(board, CFG) == 1840  # 1900 minus the 60 us margin
+    assert E.motor_full_pwm({**board, "MOT_SPIN_MAX": 0.95}, CFG) == 1890
+    assert E.motor_full_pwm({**board, "MOT_SPIN_MAX": 1.0}, CFG) == CFG.motor_saturation_pwm  # never above the config
+    assert E.motor_full_pwm({}, CFG) == CFG.motor_saturation_pwm  # not read yet
+    assert E.motor_full_pwm({**board, "MOT_PWM_MIN": 0, "MOT_PWM_MAX": 0}, CFG) == CFG.motor_saturation_pwm  # RC3 range
+    msg = E.check_motors([0.0, 0.6, 0.0, 0.0], CFG, 1870)
+    assert msg and "motor 2" in msg and "1870 us" in msg
+    assert E.check_motors([0.0, 0.4, 0.0, 0.0], CFG, 1870) is None

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Iterable, List, Optional, Sequence
 
-from .config import MODE_ALT_HOLD, FlightConfig, mode_name
+from .config import MODE_ALT_HOLD, MODE_LOITER, FlightConfig, mode_name
 from .telemetry import (EKF_UNINITIALIZED, EKF_ATTITUDE, EKF_POS_VERT_ABS, EKF_VELOCITY_VERT,
                         AltitudeReading, PackState, PupperReport, Telemetry, distance_m)
 
@@ -164,9 +164,14 @@ def check_kill_switch(t: Telemetry, cfg: FlightConfig) -> Reason:
     return None
 
 
-def check_mode_althold(t: Telemetry, cfg: FlightConfig) -> Reason:
-    if t.mode != MODE_ALT_HOLD:
-        return f"flight mode is {mode_name(t.mode)}; the safety pilot must select ALT_HOLD"
+def check_flight_mode(t: Telemetry, cfg: FlightConfig) -> Reason:
+    """The pilot's mode must be one the supervisor flies in (D-mode-1); LOITER only with a healthy GPS."""
+    allowed = " or ".join(mode_name(m) for m in cfg.flight_modes)
+    if t.mode not in cfg.flight_modes:
+        return f"flight mode is {mode_name(t.mode)}; the safety pilot must select {allowed}"
+    if t.mode == MODE_LOITER and not gps_healthy(t, cfg):
+        return (f"LOITER needs a healthy GPS (3D fix, {cfg.gps_min_satellites}+ satellites, HDOP <= {cfg.gps_max_hdop:g})"
+                + ("; indoors, select ALT_HOLD" if MODE_ALT_HOLD in cfg.flight_modes else ""))
     return None
 
 
@@ -237,7 +242,7 @@ def stick_param_names() -> List[str]:
     out = [m for _, m, _ in STICK_NAMES]
     for ch in range(1, 9):
         out += [f"RC{ch}_TRIM", f"RC{ch}_DZ"]
-    return out
+    return out + list(MOTOR_PARAMS)  # and the motor output range, for motor_full_pwm (read-only)
 
 
 def check_sticks_centred(t: Telemetry, params: dict) -> Reason:
@@ -289,7 +294,7 @@ def preflight_reasons(t: Telemetry, cfg: FlightConfig, *, param_differences: Opt
         check_kill_switch(t, cfg),
         check_prearm(t),
         check_sticks_centred(t, params or {}),
-        check_mode_althold(t, cfg),
+        check_flight_mode(t, cfg),
         check_disarmed(t, cfg),
         check_pupper(pupper, t.now, cfg),
         check_loop_timing(worst_loop_period_s, cfg),
@@ -355,13 +360,28 @@ def check_altitude_consistent(samples: Sequence[tuple], cfg: FlightConfig) -> Re
     return None
 
 
-def check_motors(saturated_for_s: Sequence[float], cfg: FlightConfig) -> Reason:
+MOTOR_PARAMS = ("MOT_PWM_MIN", "MOT_PWM_MAX", "MOT_SPIN_MAX")
+
+
+def motor_full_pwm(params: dict, cfg: FlightConfig) -> int:
+    """The output a motor shows when it has nothing left: this board's top output (MOT_PWM_MIN + MOT_SPIN_MAX x
+    range) minus a margin, never above motor_saturation_pwm. SITL (2026-11-30, the board's MOT_SPIN_MAX 0.9): the
+    weak motor sat at 1877-1896 us, under the old fixed 1940, and the check never fired. Unread or 0 (ArduPilot
+    then uses RC3_MIN/MAX): the configured value."""
+    lo, hi, spin = (params.get(n) for n in MOTOR_PARAMS)
+    if lo and hi and spin and hi > lo and 0.5 <= spin <= 1.0:
+        return int(min(cfg.motor_saturation_pwm, lo + spin * (hi - lo) - cfg.motor_saturation_margin_pwm))
+    return cfg.motor_saturation_pwm
+
+
+def check_motors(saturated_for_s: Sequence[float], cfg: FlightConfig, full_pwm: Optional[int] = None) -> Reason:
     """D-motor-1: a motor pinned at its maximum has no thrust margin left (weak motor, broken prop, overweight).
-    saturated_for_s[i] = seconds motor i+1 has been at or above motor_saturation_pwm without a break."""
+    saturated_for_s[i] = seconds motor i+1 has been at or above full_pwm (motor_full_pwm) without a break."""
+    full_pwm = cfg.motor_saturation_pwm if full_pwm is None else full_pwm
     worst = max(range(len(saturated_for_s)), key=lambda i: saturated_for_s[i], default=None)
     if worst is not None and saturated_for_s[worst] >= cfg.motor_saturation_s:
         return (f"motor {worst + 1} at full output for {saturated_for_s[worst]:.1f} s (at or above "
-                f"{cfg.motor_saturation_pwm} us, limit {cfg.motor_saturation_s:g} s): no thrust margin "
+                f"{full_pwm} us, limit {cfg.motor_saturation_s:g} s): no thrust margin "
                 "(weak motor or damaged prop?)")
     return None
 
@@ -458,7 +478,7 @@ def check_rc_flight(t: Telemetry, cfg: FlightConfig) -> Reason:
 def inflight_reasons(t: Telemetry, cfg: FlightConfig, *, target_m: float, takeoff_gps: Optional[tuple],
                      pupper: Optional[PupperReport], loop_period_s: Optional[float],
                      pack: Optional[PackState] = None, vertical: Sequence[tuple] = (),
-                     motors_saturated_s: Sequence[float] = ()) -> List[str]:
+                     motors_saturated_s: Sequence[float] = (), motor_full_pwm: Optional[int] = None) -> List[str]:
     """Every in-flight reason to LAND, in priority order. Empty list = keep going."""
     stale = check_link_alive(t, cfg) or check_telemetry_fresh(t, cfg.flight_telemetry_max_age_s,
                                                              cfg.flight_heartbeat_max_age_s)
@@ -471,7 +491,7 @@ def inflight_reasons(t: Telemetry, cfg: FlightConfig, *, target_m: float, takeof
         check_altitude_consistent(vertical, cfg),
         check_altitude_limits(t.altitude.value_m, target_m, cfg) if t.altitude else None,
         check_tilt(t, cfg),
-        check_motors(motors_saturated_s, cfg),
+        check_motors(motors_saturated_s, cfg, motor_full_pwm),
         check_vertical_speed(t.climb_mps, cfg),
         check_battery_flight(t, cfg, pack),
         check_gps_drift(t, takeoff_gps, cfg),

@@ -19,24 +19,24 @@
   reason: A dead supervisor hands throttle back to the pilot's stick after 1 s (default 3 s).
   doc: https://ardupilot.org/copter/docs/common-joystick.html
   verify: Verify the name for the installed version.
-- name: RC7_OPTION
+- name: RC8_OPTION
   value: 46
   reason: Authority switch, RC Override Enable. ArduPilot ignores the Pi unless the pilot allows it.
   doc: https://ardupilot.org/copter/docs/common-auxiliary-functions.html
-  verify: CHANNEL LAYOUT NOT SETTLED (the board has FLTMODE_CH 6; settle with the transmitter in hand and keep config.py's mode/kill/authority channels equal). Channel 7 is a proposal (match the transmitter). Verify the name for the installed version.
-- name: RC6_OPTION
+  verify: CHANNEL LAYOUT NOT SETTLED (the board has FLTMODE_CH 6; settle with the transmitter in hand and keep config.py's mode/kill/authority channels equal). Channel 8 is a proposal (match the transmitter). Verify the name for the installed version.
+- name: RC7_OPTION
   value: 31
   reason: Kill switch, Motor Emergency Stop (or 165 Arm/Emergency Stop, a team choice).
   doc: https://ardupilot.org/copter/docs/common-auxiliary-functions.html
-  verify: CHANNEL LAYOUT NOT SETTLED (the board has FLTMODE_CH 6; settle with the transmitter in hand and keep config.py's mode/kill/authority channels equal). Channel 6 is a proposal. Verify the name for the installed version.
+  verify: CHANNEL LAYOUT NOT SETTLED (the board has FLTMODE_CH 6; settle with the transmitter in hand and keep config.py's mode/kill/authority channels equal). Channel 7 is a proposal. Verify the name for the installed version.
 - name: FLTMODE_CH
-  value: 5
+  value: 6
   reason: The pilot's flight mode switch; the supervisor never overrides it.
   doc: https://ardupilot.org/copter/docs/flight-modes.html
   verify: CHANNEL LAYOUT NOT SETTLED (the board has FLTMODE_CH 6; settle with the transmitter in hand and keep config.py's mode/kill/authority channels equal). Verify the name for the installed version.
-- name: RC5_OPTION
+- name: RC6_OPTION
   value: 0
-  reason: The mode switch's channel can't also carry an aux function, or ArduPilot refuses to arm ("Mode channel and RC5_OPTION conflict"). The board has 153 (Arm/Disarm switch) on ch5.
+  reason: The mode switch's channel can't also carry an aux function, or ArduPilot refuses to arm ("Mode channel and RC6_OPTION conflict"). The board has 153 (Arm/Disarm switch) on ch5.
   doc: https://ardupilot.org/copter/docs/common-auxiliary-functions.html
   verify: CHANNEL LAYOUT NOT SETTLED (follows FLTMODE_CH; flight.params.channels moves it). Decide with the team whether the ch5 arm/disarm switch is wanted somewhere else. Verify the name for the installed version.
 - name: FLTMODE1

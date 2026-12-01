@@ -152,3 +152,28 @@ Software and SITL only; nothing touched the board. Summary and next steps in the
 the reasoning in DECISIONS (D-baro-1, D-land-1, D-motor-1, D-hold-1, D-sticks-1, D-climb-1, D-arm-1).
 For the next bench session: `docs/NEXT_LAB_SESSION.md`. Found from the lab-1 dump: `RC5_OPTION` 153
 (an arm/disarm switch on ch5), which the old proposal would have put under the mode switch.
+
+## 2026-11-30 evening: goal "hey Pupper, hover" (in progress)
+
+Goal: "Pupper, hover" -> safety checks -> flight pose -> pilot has LOITER selected -> arm -> slow, gentle climb
+to a low hover -> brief hold -> land -> disarm. Outdoors with GPS (the team flew LOITER by hand with Pupper on).
+
+Board facts from the user (`flight/params/golden.parm` = `flying_pupper_nov30.params`, what's on the drone):
+- Don't load `proposed.parm`: it would undo AHRS_ORIENTATION 8 (Roll180), COMPASS_ORIENT 12 (Pitch180, calibrated),
+  GPS on SERIAL5, GPS_AUTO_CONFIG 0, GPS_HDOP_GOOD 200, ARMING_MAGTHRESH 200.
+- Switches: ch5 VrA arm/disarm (153, kept), ch6 VrB modes (Stab 1-2 / AltHold 3-4 / Loiter 5-6, no LAND slot),
+  ch7 SwA kill (31, tested), ch8 SwB authority (46). `channels --set mode=6 kill=7 authority=8 --write` done.
+- Differs from the safety list: PILOT_SPD_UP 1.0, FS_GCS_TIMEOUT 3, BATT_ARM_VOLT 23.5, BATT_*_MAH 0,
+  ARMING_SKIPCHK 1024, LOG_BACKEND_TYPE 0 (no logs).
+- With the GPS plugged in it only arms with USB connected (GPS wiring pulls 5 V down); the Pi's USB covers it.
+- First connect: props off, battery in then USB, QGC closed, read-only inventory only.
+
+Done this session: D-mode-1 (supervisor accepts LOITER with a healthy GPS; fake 33/33, unit 429/429; SITL LOITER
+hover in 4 m/s wind held within 0.24 m; GPS lost in LOITER landed), channel map applied, golden.parm saved.
+
+Still to do, in order:
+1. SITL with the board's own values (PILOT_SPD_UP 1.0, FS_GCS_TIMEOUT 3, ch5 153, Loiter on slots 5-6), full suite.
+2. Gentle climb: try a throttle ramp at liftoff vs the step (D-climb-1), with PILOT_SPD_UP 1.0.
+3. One "hover" request in Part 7: Gemini's words ("hover", "fly"), and hop gets into the flight pose itself.
+4. Decision record D-mode-1, ASSUMPTIONS, test card for the LOITER hover, HANDOFF, push.
+5. On the user's OK with the drone on the Pi's USB: read-only inventory (props off, battery in then USB, QGC closed).

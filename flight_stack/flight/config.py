@@ -17,6 +17,7 @@ from typing import Tuple
 # ArduPilot docs, see ASSUMPTIONS.md.
 MODE_STABILIZE = 0
 MODE_ALT_HOLD = 2
+MODE_LOITER = 5
 MODE_LAND = 9
 MODE_NAMES = {0: "STABILIZE", 1: "ACRO", 2: "ALT_HOLD", 3: "AUTO", 4: "GUIDED", 5: "LOITER", 6: "RTL",
               9: "LAND", 16: "POSHOLD", 17: "BRAKE"}
@@ -50,9 +51,9 @@ class FlightConfig:
     throttle_channel: int = 3  # PROPOSAL: ArduPilot default RCMAP_THROTTLE
     yaw_channel: int = 4  # PROPOSAL: ArduPilot default RCMAP_YAW (only used if allow_yaw_override)
     allow_yaw_override: bool = False  # PROPOSAL: off; yaw (turn_in_air) is a later, separate decision
-    mode_channel: int = 5  # PROPOSAL: FLTMODE_CH 5 (read-only for the supervisor)
-    kill_channel: int = 6  # PROPOSAL: RC6_OPTION = 31 Motor Emergency Stop (read-only)
-    authority_channel: int = 7  # PROPOSAL: RC7_OPTION = 46 RC Override Enable (read-only)
+    mode_channel: int = 6  # PROPOSAL: FLTMODE_CH 6 (read-only for the supervisor)
+    kill_channel: int = 7  # PROPOSAL: RC7_OPTION = 31 Motor Emergency Stop (read-only)
+    authority_channel: int = 8  # PROPOSAL: RC8_OPTION = 46 RC Override Enable (read-only)
     rc_min_channels: int = 7  # PROPOSAL: 4 sticks + mode + kill + authority
     switch_high_pwm: int = 1800  # PROPOSAL: ArduPilot treats an aux switch above 1800 as high
     switch_low_pwm: int = 1200  # PROPOSAL: ... and below 1200 as low
@@ -93,6 +94,7 @@ class FlightConfig:
     # D-motor-1 (SITL): one motor at 60% thrust pinned its output at MOT_SPIN_MAX (1949 us) and ArduPilot said nothing.
     motor_count: int = 4  # fixed: a quad (SERVO_OUTPUT_RAW servo1..4)
     motor_saturation_pwm: int = 1940  # PROPOSAL: at or above this a motor has no thrust left (spin max 0.95 = 1950 us)
+    motor_saturation_margin_pwm: int = 60  # PROPOSAL (SITL: a 60% motor on MOT_SPIN_MAX 0.9 hovered at 1833-1873 us, never 0.5 s above 1870): 'full' = the board's own top output (MOT_PWM_MIN + MOT_SPIN_MAX x range) minus this
     motor_saturation_s: float = 0.5  # PROPOSAL: ... for 0.5 s in CLIMB or HOLD -> LAND (weak motor, damaged prop, too heavy)
     stuck_ground_alt_m: float = 0.15  # PROPOSAL: in LAND, at or below 0.15 m ...
     stuck_ground_climb_mps: float = 0.15  # PROPOSAL: ... and |climb| under 0.15 m/s ...
@@ -151,6 +153,10 @@ class FlightConfig:
     gps_max_hdop: float = 2.0  # PROPOSAL: HDOP 2.0 or better (GPS_RAW_INT.eph / 100)
     gps_drift_radius_m: float = 3.0  # PROPOSAL: LAND if a healthy GPS shows >3 m from the takeoff point
     gps_max_age_s: float = 1.0  # PROPOSAL: GPS older than 1 s doesn't count as healthy
+    # D-mode-1: the pilot's hop mode. Both hold height on the throttle stick the same way (centre = hold, above
+    # the deadzone = climb), so the supervisor's throttle override means the same in each. LOITER also holds
+    # position on GPS (the team's outdoor flights); it is only accepted with a healthy GPS at authority-on.
+    flight_modes: Tuple[int, ...] = (MODE_ALT_HOLD, MODE_LOITER)  # PROPOSAL (D-mode-1)
 
     # ------------------------------------------------------------- service
     service_host: str = "127.0.0.1"  # fixed: localhost only, never change
@@ -172,6 +178,8 @@ class FlightConfig:
     def validate(self) -> None:
         """Refuse a config that would make the hop unsafe or meaningless."""
         problems = []
+        if not self.flight_modes or not set(self.flight_modes) <= {MODE_ALT_HOLD, MODE_LOITER}:
+            problems.append("flight_modes must be ALT_HOLD and/or LOITER: other modes don't hold height on the throttle stick")
         if self.service_host not in ("127.0.0.1", "localhost", "::1"):
             problems.append(f"service_host must be localhost, not {self.service_host!r}")
         if self.throttle_channel in (self.mode_channel, self.kill_channel, self.authority_channel):
@@ -207,6 +215,8 @@ class FlightConfig:
         if not (0.0 < self.alt_consistency_max_m <= 0.5 and 0.5 <= self.alt_consistency_window_s <= 2.0):
             problems.append("the altitude-vs-climb check needs a limit in (0, 0.5] m over a 0.5 to 2 s window, or a stuck "
                             "barometer climbs too far before it trips (D-baro-1)")
+        if not 5 <= self.motor_saturation_margin_pwm <= 100:
+            problems.append("motor_saturation_margin_pwm must be 5 to 100 us")
         if not (1800 <= self.motor_saturation_pwm <= 2000 and 0.1 <= self.motor_saturation_s <= 2.0):
             problems.append("motor saturation needs 1800-2000 us and 0.1-2 s (D-motor-1)")
         if self.max_tilt_deg > 45:

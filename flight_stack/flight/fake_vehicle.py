@@ -24,15 +24,15 @@ from typing import Callable, Dict, List, Optional, Tuple
 from pymavlink.dialects.v20 import ardupilotmega as mavlink
 
 from .clock import Clock
-from .config import DEFAULT, MODE_ALT_HOLD, MODE_LAND, MODE_STABILIZE, FlightConfig, mode_name
+from .config import DEFAULT, MODE_ALT_HOLD, MODE_LAND, MODE_LOITER, MODE_STABILIZE, FlightConfig, mode_name
 from .telemetry import (EKF_ATTITUDE, EKF_POS_HORIZ_ABS, EKF_POS_HORIZ_REL, EKF_POS_VERT_ABS, EKF_VELOCITY_HORIZ,
                         EKF_VELOCITY_VERT, LANDED_IN_AIR, LANDED_LANDING, LANDED_ON_GROUND)
 from .transport import Transport
 
 G = 9.81
 HOME = (37.4275, -122.1697)  # an arbitrary field; only used when the fake GPS is on
-SUPPORTED_MODES = (MODE_STABILIZE, MODE_ALT_HOLD, MODE_LAND)
-MODE_SWITCH_PWM = {MODE_STABILIZE: 1100, MODE_ALT_HOLD: 1425, MODE_LAND: 1900}  # FLTMODE1 / 3 / 6 bands
+SUPPORTED_MODES = (MODE_STABILIZE, MODE_ALT_HOLD, MODE_LOITER, MODE_LAND)
+MODE_SWITCH_PWM = {MODE_STABILIZE: 1100, MODE_ALT_HOLD: 1425, MODE_LOITER: 1690, MODE_LAND: 1900}  # FLTMODE1/3/5/6 bands
 
 # https://ardupilot.org/copter/docs/parameters.html (names for 4.5/4.6; 4.7 renames: ASSUMPTIONS.md A9)
 DEFAULT_PARAMS: Dict[str, float] = {
@@ -50,7 +50,7 @@ DEFAULT_PARAMS: Dict[str, float] = {
     "BATT_ARM_VOLT": 24.0, "BATT_ARM_MAH": 1700,
     "FENCE_ENABLE": 1, "FENCE_TYPE": 1, "FENCE_ALT_MAX": 2.0, "FENCE_ACTION": 2, "FENCE_MARGIN": 1.0,
     "AVOID_ENABLE": 3,
-    "FLTMODE1": 0, "FLTMODE3": 2, "FLTMODE4": 2, "FLTMODE6": 9, "FS_EKF_ACTION": 1,
+    "MOT_PWM_MIN": 1000, "MOT_PWM_MAX": 2000, "MOT_SPIN_MAX": 0.95, "FLTMODE1": 0, "FLTMODE3": 2, "FLTMODE4": 2, "FLTMODE5": 5, "FLTMODE6": 9, "FS_EKF_ACTION": 1,
     "ANGLE_MAX": 2000, "ARMING_CHECK": 1, "COMPASS_ENABLE": 0, "LOG_BITMASK": 176126,
     "FRAME_CLASS": 1, "FRAME_TYPE": 18, "MOT_PWM_TYPE": 5, "LOG_BACKEND_TYPE": 2,  # as on the real board (lab 1)
     "AFS_ENABLE": 0,
@@ -103,6 +103,7 @@ class ScriptedPilot:
     correct_drift: bool = True  # keep the drone over its spot with roll/pitch (the pilot's job without GPS)
     lower_throttle_on_touchdown: bool = True  # after touchdown, stick to minimum so ArduPilot disarms
     events: List[Tuple[float, str, Callable[["ScriptedPilot"], None]]] = field(default_factory=list)
+    other_channels: Dict[int, int] = field(default_factory=lambda: {5: 1000})  # the board's ch5 arm knob (153) at rest
     layout: Optional[Tuple[int, int, int]] = None  # (mode, kill, authority) channels; None = config.py's DEFAULT
 
     def at(self, t: float, what: str, change: Callable[["ScriptedPilot"], None]) -> None:
@@ -116,6 +117,10 @@ class ScriptedPilot:
         ch[mode - 1] = MODE_SWITCH_PWM.get(self.mode, 1500)
         ch[kill - 1] = 2000 if self.kill else 1000
         ch[authority - 1] = 2000 if self.authority else 1000
+        for c, pwm in self.other_channels.items():  # e.g. the board's ch5 arm/disarm knob, resting low
+            if c not in (mode, kill, authority) and c > 4:
+                ch += [1500] * (c - len(ch))
+                ch[c - 1] = pwm
         return ch
 
 
@@ -154,6 +159,7 @@ class FakeVehicle:
         self.vz = 0.0
         self.true_vz = 0.0
         self.x = self.y = 0.0  # true position, m (north, east)
+        self.loiter_x = self.loiter_y = 0.0  # where LOITER holds (set when it is selected)
         self.roll = self.pitch = 0.0
         self.landed = True
         self.landed_for = 10.0
@@ -218,6 +224,8 @@ class FakeVehicle:
         if mode not in SUPPORTED_MODES:
             return False
         if mode != self.mode:
+            if mode in (MODE_LOITER, MODE_LAND):
+                self.loiter_x, self.loiter_y = self.x, self.y
             self.mode = mode
             self.mode_changes.append((self.now(), mode, source))
             self.log(f"mode {mode_name(mode)} ({source})", statustext=False)
@@ -400,9 +408,11 @@ class FakeVehicle:
             why = "Arm: Motor Emergency Stopped"
         elif self.radio_failsafe or not self.pilot.radio_ok:
             why = "Arm: Radio failsafe on"
-        elif self.mode not in (MODE_STABILIZE, MODE_ALT_HOLD):
+        elif self.mode not in (MODE_STABILIZE, MODE_ALT_HOLD, MODE_LOITER):
             why = f"Arm: Mode not armable ({mode_name(self.mode)})"
-        elif self.mode == MODE_ALT_HOLD and self.climb_command() > 0:
+        elif self.mode == MODE_LOITER and not self.gps_enabled:
+            why = "PreArm: Need Position Estimate"  # ArduPilot won't arm in LOITER without a position
+        elif self.mode in (MODE_ALT_HOLD, MODE_LOITER) and self.climb_command() > 0:
             why = "Arm: Throttle too high"
         elif self.mode == MODE_STABILIZE and not self.throttle_low():
             why = "Arm: Throttle too high"
@@ -479,6 +489,10 @@ class FakeVehicle:
 
     def _failsafes(self, dt: float) -> None:
         now = self.now()
+        # EKF failsafe: LOITER without a position estimate (GPS lost) -> FS_EKF_ACTION 1 = LAND
+        if self.armed and not self.landed and self.mode == MODE_LOITER and not self.gps_enabled:
+            self.log("EKF Failsafe: changed to LAND Mode")
+            self.set_mode(MODE_LAND, "EKF failsafe")
         # GCS failsafe: https://ardupilot.org/copter/docs/gcs-failsafe.html (A7)
         if (self.params["FS_GCS_ENABLE"] and self.armed and self.last_gcs_heartbeat is not None
                 and not self.gcs_failsafe and now - self.last_gcs_heartbeat > self.params["FS_GCS_TIMEOUT"]):
@@ -486,7 +500,7 @@ class FakeVehicle:
             self.log("GCS Failsafe")
             if self.landed or (self.mode == MODE_STABILIZE and self.throttle_low()):
                 self.disarm("GCS failsafe while landed")
-            elif int(self.params.get("FS_OPTIONS", 16)) & 16 and self.mode in (MODE_STABILIZE, MODE_ALT_HOLD):
+            elif int(self.params.get("FS_OPTIONS", 16)) & 16 and self.mode in (MODE_STABILIZE, MODE_ALT_HOLD, MODE_LOITER):
                 # events.cpp: FS_OPTIONS bit 4 (the 4.7.3 default, 16) = "Continuing Pilot Control" in
                 # pilot-controlled modes. Found in SITL: with it set, nothing lands the drone.
                 self.log("GCS Failsafe - Continuing Pilot Control")
@@ -538,8 +552,8 @@ class FakeVehicle:
             if self.z > 0.0 or self.vz > 0:  # disarmed or killed in the air: it falls
                 self.vz -= G * dt
             target = None
-        elif self.mode == MODE_ALT_HOLD:
-            # AltHold holds the *estimated* height; the true height absorbs baro drift
+        elif self.mode in (MODE_ALT_HOLD, MODE_LOITER):
+            # AltHold (and LOITER, which climbs the same way) holds the *estimated* height; the true height absorbs baro drift
             target = self.climb_command() - (self.baro_drift_rate if not self.landed else 0.0)
             if self.baro_stuck() and not self.landed:
                 # D-baro-1 (SITL): the estimate doesn't rise, so AltHold's height error grows and it climbs harder
@@ -575,6 +589,11 @@ class FakeVehicle:
         if motors and not self.landed:
             vx = (self.effective(2) - 1500) / 500.0 * 5.0 + self.wind[0]
             vy = (self.effective(1) - 1500) / 500.0 * 5.0 + self.wind[1]
+            if self.mode in (MODE_LOITER, MODE_LAND) and self.gps_enabled:
+                # LOITER, and LAND with a position estimate, hold position on GPS: lean into the wind and pull
+                # back to the spot (sticks centred; in LAND the sticks reposition it, LAND_REPOSITION)
+                vx = (self.effective(2) - 1500) / 500.0 * 5.0 - 0.8 * (self.x - self.loiter_x)
+                vy = (self.effective(1) - 1500) / 500.0 * 5.0 - 0.8 * (self.y - self.loiter_y)
             self.x += vx * dt
             self.y += vy * dt
             self.pitch = math.radians((self.effective(2) - 1500) / 500.0 * 20.0)

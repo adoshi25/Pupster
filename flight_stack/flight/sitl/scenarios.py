@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from ..config import MODE_ALT_HOLD, MODE_LAND, MODE_STABILIZE
+from ..config import MODE_ALT_HOLD, MODE_LAND, MODE_LOITER, MODE_STABILIZE
 from ..fake_vehicle import ScriptedPilot
 from ..supervisor import State
 from .harness import SitlRun
@@ -54,6 +54,20 @@ def hop_and_hand_over(r: SitlRun, after_s: float = 2.0) -> None:
     reply = r.supervisor.request_hop(HOP_HEIGHT, HOP_HOLD)
     assert reply.ok, reply.message
     r.pilot.at(r.clock() + after_s, "authority ON", lambda p: setattr(p, "authority", True))
+
+
+def pilot_lands(r: SitlRun, after_s: float) -> None:
+    """The safety pilot lands it. With a LAND slot on the mode switch (FLTMODE6 9), by switching to it; the
+    board (2026-11-30) has none (Stab / AltHold / Loiter), so by hand: ALT_HOLD and the throttle stick low,
+    and ArduPilot disarms on the ground after DISARM_DELAY."""
+    if int(r.values.get("FLTMODE6", 0)) == MODE_LAND:
+        r.pilot.at(r.clock() + after_s, "mode switch to LAND", lambda p: setattr(p, "mode", MODE_LAND))
+        return
+
+    def by_hand(p):
+        p.mode, p.throttle = MODE_ALT_HOLD, 1100
+
+    r.pilot.at(r.clock() + after_s, "pilot lands by hand (ALT_HOLD, throttle low)", by_hand)
 
 
 def in_hold(r: SitlRun, seconds: float = 1.0) -> None:
@@ -191,7 +205,7 @@ def authority_off(gps: bool, inst: int) -> Outcome:
             r.step()
             if back is None and r.vehicle.rc and r.vehicle.rc[2] == r.pilot.throttle:
                 back = r.clock() - t_off
-        r.pilot.at(r.clock() + 0.5, "mode switch to LAND", lambda p: setattr(p, "mode", MODE_LAND))
+        pilot_lands(r, 0.5)
         r.settle(60)
         after = sorted(set(r.sniffer.types_after(t_off + 0.2)))
         reason = r.supervisor.passive_reason or ""
@@ -213,7 +227,7 @@ def mode_changed(gps: bool, inst: int) -> Outcome:
         r.pilot.mode = MODE_STABILIZE
         r.run_to_state(State.PASSIVE, 1.0)
         reason = r.supervisor.passive_reason or ""
-        r.pilot.at(r.clock() + 1.0, "mode switch to LAND", lambda p: setattr(p, "mode", MODE_LAND))
+        pilot_lands(r, 1.0)
         r.settle(60)
         return finish("Mode changed by the pilot", r, {
             "PASSIVE": "STABILIZE" in reason or "moved the mode switch" in reason,
@@ -375,6 +389,61 @@ def wind_drift_uncorrected(gps: bool, inst: int) -> Outcome:
             summary = (f"no drift check without GPS; drifted {r.vehicle.distance_from_takeoff():.1f} m "
                        f"(the pilot and the tether are the only protection)")
         return finish("Wind drift, the pilot doesn't correct", r, checks, summary)
+
+
+# D-mode-1: the team's outdoor mode. LOITER on the mode switch's middle slot, and a compass (the board had
+# COMPASS_ENABLE 0 in lab 1; LOITER flights since mean that changed: re-dump the parameters to confirm).
+LOITER_PARAMS = {"FLTMODE5": 5, "FLTMODE6": 5, "COMPASS_ENABLE": 1}  # as on the board (2026-11-30)
+
+
+def loiter_hover(gps: bool, inst: int) -> Outcome:
+    """The pilot selects LOITER. With GPS: a hop in 4 m/s of wind nobody corrects; LOITER should hold the spot
+    (the ALT_HOLD row drifts past 3 m and lands early). Without GPS: refused before anything moves."""
+    with SitlRun(gps, instance=inst, pilot=ScriptedPilot(authority=False, correct_drift=False, mode=MODE_LOITER),
+                 extra_params={**LOITER_PARAMS, "SIM_WIND_SPD": 4.0, "SIM_WIND_DIR": 270, "SIM_WIND_T": 1}) as r:
+        name = "Hover in LOITER, 4 m/s wind, the pilot doesn't correct"
+        if not gps:
+            # wait until the GPS is the only thing missing (parameters read, firmware known), then ask
+            r.run(150, until=lambda s: s.supervisor.state == State.READY
+                  and [f for f in s.supervisor.status()["failing_checks"]] != []
+                  and all("LOITER" in f for f in s.supervisor.status()["failing_checks"]))
+            reply = r.supervisor.request_hop(HOP_HEIGHT, HOP_HOLD)
+            return finish(name, r, {
+                "refused, naming the GPS": not reply.ok and "LOITER needs a healthy GPS" in reply.message,
+                "never armed": r.vehicle.max_z < 0.05,
+            }, f"refused: {reply.message[:140]}")
+        start(r)
+        hop_and_hand_over(r)
+        r.run(40, until=lambda s: s.supervisor.state in (State.LANDING, State.LANDED, State.PASSIVE, State.FAULT))
+        reason = r.supervisor.land_reason or r.supervisor.last_outcome
+        d_land = r.vehicle.distance_from_takeoff()
+        r.settle(60)
+        d_end = r.vehicle.distance_from_takeoff()
+        return finish(name, r, {
+            "the hold finished (no early landing)": "hold of 3 s done" in reason,
+            "held its spot in the wind (under 1 m)": max(d_land, d_end) < 1.0,
+            "landed and disarmed": "landed and disarmed" in r.supervisor.last_outcome,
+        }, f"{reason}; {d_land:.2f} m from takeoff at LAND, {d_end:.2f} m at the end; "
+           f"{r.supervisor.last_outcome}", completed_hold="hold of 3 s done" in reason)
+
+
+def loiter_gps_lost(gps: bool, inst: int) -> Outcome:
+    """GPS lost while hovering in LOITER (SIM_GPS1_ENABLE 0): ArduPilot's EKF failsafe should land (FS_EKF_ACTION 1)."""
+    with SitlRun(True, instance=inst, pilot=ScriptedPilot(authority=False, mode=MODE_LOITER),
+                 extra_params=LOITER_PARAMS) as r:
+        start(r)
+        hop_and_hand_over(r)
+        in_hold(r)
+        r.set_sim("SIM_GPS1_ENABLE", 0)
+        r.run(30, until=lambda s: s.supervisor.state in (State.LANDING, State.LANDED, State.PASSIVE, State.FAULT))
+        mid = f"{r.supervisor.state.value}: {r.supervisor.land_reason or r.supervisor.status().get('passive_reason', '')}"
+        r.settle(90)
+        return finish("GPS lost while hovering in LOITER", r, {
+            "the hop ended (landing, or PASSIVE to ArduPilot's own LAND)": r.supervisor.state in (State.LANDED, State.PASSIVE),
+        }, f"{mid}; then {r.supervisor.state.value}: {r.supervisor.last_outcome}")
+
+
+loiter_gps_lost.gps_settings = (True,)
 
 
 def lossy_link(gps: bool, inst: int) -> Outcome:
@@ -579,12 +648,16 @@ def gemini_hop(gps: bool, inst: int) -> Outcome:
             return real_report(ok, reason)
         svc.client.report_pupper = counted
         flight.set_flight_client(svc.client)
-        rig = T.Rig()
-        rig.robot.controllers[flight.FLIGHT_POSE_CONTROLLER] = "active"
-        rig.robot.controllers[T.LOCOMOTION_CONTROLLER] = "inactive"
-        rig.imu(tilt_deg=2)
+        import test_flight_tools as FT  # its Rig keeps the fake IMU streaming, as the real one does
+        rigs = []
 
         async def main():
+            # Built inside the loop that runs the tools, as on the robot (the server and Pupper's job queue share
+            # one loop): hop now queues the flight pose itself, and a rig made outside never ran its queue.
+            rig = FT.Rig()
+            rigs.append(rig)
+            rig.robot.controllers[flight.FLIGHT_POSE_CONTROLLER] = "inactive"  # standing: "Pupper, hover" gets the pose
+            rig.imu(tilt_deg=2)
             hop = await T.tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 3})
             r.pilot.at(r.clock() + 2.0, "authority ON", lambda p: setattr(p, "authority", True))
             end = r.clock() + 60
@@ -599,9 +672,11 @@ def gemini_hop(gps: bool, inst: int) -> Outcome:
             states = list(svc.states)
         finally:
             svc.close()
-            rig.close()
+            for rig in rigs:
+                rig.close()
         return finish("Gemini's hop and flight_status tools (part7) over HTTP", r, {
-            "hop tool accepted: waiting for the safety pilot": hop.ok and "waiting for the safety pilot" in hop.message,
+            "hop got into the flight pose, then was accepted": hop.ok and "flight pose" in hop.message
+            and "waiting for the safety pilot" in hop.message,
             "part7's reporter kept the supervisor fed (hop finished)": "hold of 3 s done" in r.supervisor.last_outcome,
             "flight_status reads the outcome": status.ok and "hold of 3 s done" in status.message,
         }, f"hop: {hop.message[:60]}...; {reports[0]} Pupper reports; states {' -> '.join(states)}; "
@@ -706,7 +781,7 @@ session_five_hops.slow = True  # not in the default run: python -m flight.sitl.s
 SCENARIOS: List[Callable[[bool, int], Outcome]] = [
     full_hop, supervisor_killed, telemetry_freeze, authority_off, mode_changed, low_battery, climb_timeout,
     altitude_ceiling, radio_loss, baro_bad, baro_frozen, robot_server_crash, wind_pilot_corrects, wind_drift_uncorrected,
-    lossy_link, gps_glitch, gps_lost, motor_weak, loop_stall, service_hop, gemini_hop, stop_during_hop, session_five_hops,
+    loiter_hover, loiter_gps_lost, lossy_link, gps_glitch, gps_lost, motor_weak, loop_stall, service_hop, gemini_hop, stop_during_hop, session_five_hops,
 ]
 
 

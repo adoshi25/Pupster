@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from .config import DEFAULT, MODE_LAND, MODE_STABILIZE, FlightConfig
+from .config import DEFAULT, MODE_LAND, MODE_LOITER, MODE_STABILIZE, FlightConfig
 from .fake_vehicle import ScriptedPilot
 from .params.check import compare
 from .params.safety import load_safety_list, request_names
@@ -353,14 +353,52 @@ def wind_drift_uncorrected(gps: bool) -> Outcome:
     return finish("Wind drift, the pilot doesn't correct", sim, checks, summary)
 
 
+def loiter_hover(gps: bool) -> Outcome:
+    """D-mode-1: the pilot selects LOITER. With GPS it holds its spot in wind nobody corrects; without, no hop."""
+    sim = build(gps, wind_mps=(2.5, 0.0), pilot=ScriptedPilot(authority=False, correct_drift=False, mode=MODE_LOITER))
+    if not gps:
+        reply = sim.supervisor.request_hop(HOP_HEIGHT, HOP_HOLD)
+        return finish("Hover in LOITER, 2.5 m/s wind, the pilot doesn't correct", sim, {
+            "refused before anything moved": not reply.ok and "LOITER needs a healthy GPS" in reply.message,
+            "never armed": not any(src == "armed" for src in getattr(sim.vehicle, "events", [])) and not sim.vehicle.armed,
+        }, f"refused: {reply.message}")
+    request_hop_and_hand_over(sim)
+    settle(sim)
+    s = sim.supervisor
+    drift = sim.vehicle.distance_from_takeoff()
+    return finish("Hover in LOITER, 2.5 m/s wind, the pilot doesn't correct", sim, {
+        "reached 0.5 m": sim.vehicle.max_z >= 0.45,
+        "stayed in LOITER until LAND": all(m in (MODE_LOITER, MODE_LAND) for _, m, _ in sim.vehicle.mode_changes[1:]),
+        "held its spot (under 0.5 m)": drift < 0.5,
+        "landed and disarmed": s.state == State.LANDED and "landed and disarmed" in s.last_outcome,
+    }, f"max {sim.vehicle.max_z:.2f} m, {drift:.2f} m from takeoff, {s.last_outcome}")
+
+
+def loiter_gps_lost(gps: bool) -> Outcome:
+    """GPS lost while hovering in LOITER: ArduPilot's EKF failsafe lands (FS_EKF_ACTION 1); the supervisor lets it."""
+    sim = build(True, pilot=ScriptedPilot(authority=False, mode=MODE_LOITER))
+    request_hop_and_hand_over(sim)
+    _in_hold(sim)
+    sim.vehicle.gps_enabled = False
+    settle(sim)
+    s = sim.supervisor
+    return finish("GPS lost while hovering in LOITER", sim, {
+        "ArduPilot switched to LAND (EKF failsafe)": any(m == MODE_LAND and "EKF" in src for _, m, src in sim.vehicle.mode_changes),
+        "supervisor stopped commanding (PASSIVE) or landed": s.state in (State.PASSIVE, State.LANDED),
+    }, f"{s.state.value}: {s.last_outcome or s.status().get('passive_reason', '')}")
+
+
+loiter_gps_lost.gps_settings = (True,)
+
 SCENARIOS: List[Callable[[bool], Outcome]] = [
     full_hop, supervisor_killed, telemetry_freeze, authority_off, mode_changed, low_battery, climb_timeout,
     altitude_ceiling, radio_loss, baro_bad, baro_frozen, motor_weak, robot_server_crash, wind_pilot_corrects, wind_drift_uncorrected,
+    loiter_hover, loiter_gps_lost,
 ]
 
 
 def write_results(path: Path) -> List[Outcome]:
-    outcomes = [sc(gps) for sc in SCENARIOS for gps in (False, True)]
+    outcomes = [sc(gps) for sc in SCENARIOS for gps in getattr(sc, "gps_settings", (False, True))]
     lines = [
         "# End-to-end results (fake vehicle, simulated time)",
         "",
