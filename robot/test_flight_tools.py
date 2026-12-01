@@ -67,8 +67,30 @@ class FakeFlight:
         return {"ok": True, "message": "noted"}
 
 
-def ready_rig():
+def Rig():
+    """T.Rig, with the fake IMU streaming the way the real one does: every fake-time sleep keeps feeding
+    samples at the last tilt set (hop now waits ~2 s for the flight pose; one burst of samples goes stale)."""
     rig = T.Rig()
+    feed, sleep = rig.imu, rig.clock.sleep
+    last = {"tilt": None, "spin": 0.0}
+
+    def imu(tilt_deg, spin=0.0, seconds=1.5):
+        last["tilt"], last["spin"] = tilt_deg, spin
+        feed(tilt_deg, spin, seconds)
+
+    async def streaming_sleep(seconds, result=None):
+        seconds = max(0.0, float(seconds))
+        if last["tilt"] is not None and seconds > 0:
+            feed(last["tilt"], last["spin"], seconds=min(seconds, 2.0))  # advances the clock as it feeds
+            seconds -= min(seconds, 2.0)
+        return await sleep(seconds, result)
+
+    rig.imu, rig.clock.sleep = imu, streaming_sleep
+    return rig
+
+
+def ready_rig():
+    rig = Rig()
     rig.robot.controllers[flight.FLIGHT_POSE_CONTROLLER] = "active"
     rig.robot.controllers[T.LOCOMOTION_CONTROLLER] = "inactive"
     rig.imu(tilt_deg=2)
@@ -198,14 +220,22 @@ async def flight_tools() -> None:
     finally:
         rig.close()
 
-    # Pupper not ready: no flight pose
-    rig = T.Rig()
+    # Pupper not ready: the flight pose can't be reached (here: the controller won't load)
+    rig = Rig()
     try:
         fake = FakeFlight()
         flight.set_flight_client(fake)
         rig.imu(tilt_deg=2)
+        real_switch = rig.ts.switch_to
+
+        async def no_flight_pose(controller, start_clip=""):
+            if controller == flight.FLIGHT_POSE_CONTROLLER:
+                return T.robot_api.Result(False, f"could not load controllers ['{controller}']")
+            return await real_switch(controller, start_clip)
+
+        rig.ts.switch_to = no_flight_pose
         res = await tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 3})
-        check("hop without the flight pose is refused, naming the controller",
+        check("hop when the flight pose can't be reached is refused, naming the controller",
               not res.ok and flight.FLIGHT_POSE_CONTROLLER in res.message, f"got {res}")
         check("... the supervisor is told Pupper isn't ready, and no hop is asked",
               ("pupper", False) == fake.calls[-1][:2] and not [c for c in fake.calls if c[0] == "hop"],
@@ -214,7 +244,7 @@ async def flight_tools() -> None:
         rig.close()
 
     # flight_pose gets Pupper into the pose, and then hop's own check passes
-    rig = T.Rig()
+    rig = Rig()
     try:
         fake = FakeFlight()
         flight.set_flight_client(fake)
@@ -243,6 +273,38 @@ async def flight_tools() -> None:
         res = await tools.call(rig.ts, "flight_pose", {})
         check("flight_pose refuses while following, and says how to fix it",
               not res.ok and "follow" in res.message, f"got {res}")
+    finally:
+        rig.close()
+
+    # "Pupper, hover" from standing: one hop call gets into the flight pose itself, then asks the supervisor
+    rig = Rig()
+    try:
+        fake = FakeFlight()
+        flight.set_flight_client(fake)
+        rig.robot.controllers[flight.FLIGHT_POSE_CONTROLLER] = "inactive"
+        rig.imu(tilt_deg=2)
+        res = await tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 3})
+        check("hop from standing gets into the flight pose, then is accepted",
+              res.ok and "flight pose" in res.message and [c for c in fake.calls if c[0] == "hop"],
+              f"got {res}; calls {fake.calls}")
+        check("... the flight pose controller holds the legs", flight.FLIGHT_POSE_CONTROLLER in rig.robot.active(),
+              f"active {rig.robot.active()}")
+        decls = {d["name"]: d for d in tools.declarations(rig.ts)}
+        words = decls["hop"]["description"].lower()
+        check("hop's description covers 'hover' and 'fly'", "hover" in words and "fly" in words, words[:120])
+    finally:
+        rig.close()
+
+    # flight service down: hop refuses without moving the legs
+    rig = Rig()
+    try:
+        flight.set_flight_client(FakeFlight(up=False))
+        rig.robot.controllers[flight.FLIGHT_POSE_CONTROLLER] = "inactive"
+        rig.imu(tilt_deg=2)
+        res = await tools.call(rig.ts, "hop", {"height": "0.5", "hold_seconds": 3})
+        check("with no flight service, hop refuses and the legs don't move into the pose",
+              not res.ok and "not available" in res.message and flight.FLIGHT_POSE_CONTROLLER not in rig.robot.active(),
+              f"got {res}; active {rig.robot.active()}")
     finally:
         rig.close()
 

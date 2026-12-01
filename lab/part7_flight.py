@@ -80,6 +80,18 @@ async def flight_pose(robot: Robot) -> Result:
     return await robot.queue("flight pose", job, FLIGHT_POSE_READY_S, then=FLIGHT_POSE)
 
 
+async def _wait_for_flight_pose(robot: Robot) -> bool:
+    """Until the flight pose job has run (queue empty) and its controller holds the legs, or a few seconds."""
+    deadline = robot.now() + FLIGHT_POSE_READY_S + 3.0
+    while robot.now() < deadline:
+        st = robot.status()
+        if not st["queued"] and not st["running"] and robot.state_now == FLIGHT_POSE \
+                and await robot.is_active(FLIGHT_POSE_CONTROLLER):
+            return True
+        await robot.sleep(0.1)
+    return False
+
+
 async def read_pupper_battery_v() -> tuple:
     """(volts, "") or (None, why). Runs the monorepo script once, like server.py."""
     if not PUPPER_BATTERY_SCRIPT.exists():
@@ -211,19 +223,42 @@ async def hop(robot: Robot, height: str, hold_seconds: float) -> Result:
     client = flight_client()
     if client is None:
         return Result(False, "the flight code is not installed on this robot (flight_stack not found); nothing can fly")
+    # (1b) "Pupper, hover" is one request: get into the flight pose first, unless already there. Ask the service
+    #      first, so the legs don't move for a hop that can't happen anyway.
+    note = ""
+    st = robot.status()
+    if st["queued"] or st["running"]:  # never queue the pose (or a hop) behind a walk or a trick
+        return Result(False, f"refused: Pupper not ready: Pupper is busy ({st['queued']} queued, running: "
+                             f"{st['running']}); its queue must be empty")
+    if not (robot.state_after_queue == FLIGHT_POSE and await robot.is_active(FLIGHT_POSE_CONTROLLER)):
+        try:
+            client.status()
+        except (RuntimeError, OSError, ValueError) as e:
+            return Result(False, _unavailable(e))
+        res = await flight_pose(robot)
+        if not res.ok:
+            return Result(False, f"refused: {res.message}")
+        if not await _wait_for_flight_pose(robot):
+            why = f"Pupper didn't get into its flight pose ({FLIGHT_POSE_CONTROLLER} is not active); check robot_status"
+            try:
+                client.report_pupper(False, why)
+            except (RuntimeError, OSError, ValueError):
+                pass
+            return Result(False, f"refused: {why}")
+        note = "Pupper got into its flight pose. "
     # (2) Pupper's side of the preflight, reported to the supervisor (it refuses without a fresh "ready")
     ok, why = await pupper_ready(robot, check_battery=True)  # the battery once, here; not in flight (a read error mustn't land it)
     try:
         client.report_pupper(ok, why)
         if not ok:
-            return Result(False, f"refused: Pupper not ready: {why}")
+            return Result(False, f"{note}refused: Pupper not ready: {why}")
         # (3) the supervisor decides; Gemini hears its reply word for word
         reply = client.hop(float(height), float(hold_seconds))
     except (RuntimeError, OSError, ValueError) as e:
         return Result(False, _unavailable(e))
     if reply.get("ok"):
         _start_reporting(robot, client)
-    return Result(bool(reply.get("ok")), str(reply.get("message")))
+    return Result(bool(reply.get("ok")), note + str(reply.get("message")))
 
 
 def _start_reporting(robot: Robot, client) -> None:
@@ -288,8 +323,9 @@ async def flight_pose_tool(robot: Robot) -> Result:
 
 @tool(
     "hop",
-    "Pupper is attached under a drone. Ask for one short pilot-supervised hop: arm, climb to the height,"
-    " hold, land, disarm. Pupper must be in its flight pose first (call flight_pose). Before calling, tell the user what is about to happen, e.g. \"Asking the safety"
+    "Pupper is attached under a drone. Use this when the user asks Pupper to hover, fly, take off or hop:"
+    " one short pilot-supervised hop, a low hover. Arm, climb gently to the height,"
+    " hold, land, disarm. It gets Pupper into its flight pose first if needed (about 2 s). Before calling, tell the user what is about to happen, e.g. \"Asking the safety"
     " pilot for a half-metre hop for 3 seconds\"." + FLIGHT_RULES + " It replies at once: either accepted"
     " (waiting up to 20 s for the safety pilot) or refused with the reason. Never retry a refusal unless the"
     " user asks; tell them the reason. Call flight_status for the outcome.",
