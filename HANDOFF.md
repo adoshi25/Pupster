@@ -1,8 +1,10 @@
 # Flying Pupper handoff
 
-Last updated 2026-11-30, about 04:40 (end of the overnight session, no hardware). This file is everything a new agent (or person) needs to pick the work up with no other context. Read it top to bottom once. Then `flight_stack/docs/NEXT_LAB_SESSION.md` is the runbook for the next bench session, `flight_stack/STATUS.md` the hardware lab log, `DECISIONS.md` the reasoning behind every number, and `ASSUMPTIONS.md` what we believe about ArduPilot and how sure we are.
+Last updated 2026-11-30, about 17:30 (evening session with the user: Pupper on ethernet, drone not connected). Earlier: the overnight session, no hardware. This file is everything a new agent (or person) needs to pick the work up with no other context. Read it top to bottom once. Then `flight_stack/docs/NEXT_LAB_SESSION.md` is the runbook for the next bench session, `flight_stack/STATUS.md` the hardware lab log, `DECISIONS.md` the reasoning behind every number, and `ASSUMPTIONS.md` what we believe about ArduPilot and how sure we are.
 
 **Where things stand.** Nothing has flown, and nothing has been written to the flight controller. The supervisor, its tests, and 39 end-to-end runs against real ArduPilot code (SITL) all pass. Tonight's SITL work found and handled six more ways a hop could go wrong (a frozen or dead barometer, LAND that won't disarm in wind, a weak motor, off-centre sticks at arming, a lost message while arming), found a parameter conflict that would have stopped the board arming, and left one open for the team: the liftoff sometimes trips the climb-rate check (D-climb-1, a safe-direction LAND). The two things blocking progress are a TA or team decision about the LiPo taped under Pupper (section 7 step 1) and one bench session with the transmitter (step 2, scripted in `NEXT_LAB_SESSION.md`).
+
+**Evening 2026-11-30 (Pupper connected, drone not).** The regular Lab 6 is complete on the branch: the student's own TODO 9-11 and the trained sit_stay_shake and spider_walk tricks were copied off the Pupper (`lab/test.py` 166/166). The flight pose controller now exists (`flight_stack/ros/flight_pose_controller`, option B, for TA review): built on the Pupper in `~/flight_stack/ros_ws` and checked on mock hardware (17 checks), never loaded on the robot's own controller manager. A `flight_pose` tool now gets Pupper into that pose before `hop` (`integration/flight_pose.patch`, the sixth patch; all six apply cleanly to the Pupper's own repo). Nothing on the robot moved and the Pupper's `~/gemini_pupper` was not changed. Also new: `flight_stack/docs/hop_walk_cycle.md` (hop, land, walk, repeat: what each body brings, and the hardware test ladder).
 
 ## 1. What the project is
 
@@ -101,7 +103,9 @@ From CONTEXT.md, LAB_PLAN.md and the night-2 rules:
 - `FS_OPTIONS` 16 and `FENCE_MARGIN` 2. Both are dangerous with our setup (section 6).
 
 **Pupper's Pi.**
-- `pi@10.5.6.36` (hostname pupper7), Python 3.11, key-based SSH from the laptop.
+- `pi@10.5.6.251` on 2026-11-30 evening (hostname pupper7; earlier `10.5.6.36`), Python 3.11, key-based SSH from the laptop. `pupper7.local` did not resolve.
+- ROS 2 Jazzy. Installed: `forward_command_controller`, `controller_interface`, `mock_components`, colcon. `~/pupperv3-monorepo` at 0e50afb, `~/pupper_gait_deploy` at d0487df. The NeuralController claims every command interface (position, velocity, effort, kp, kd on 12 joints).
+- `~/gemini_pupper` is the student's repo (origin `adoshi25/gemini_pupper`) with uncommitted work in `lab/part3_follow.py` and `lab/prompt.md`; it has none of the flight patches. Don't edit it: the student applies the patches.
 - `~/flight_stack` is synced with rsync, excluding `.venv`, caches, logs, `run`, `*.token` and `.git`. It has a `.venv`.
 - Late in the session the Pi stopped answering at that IP. Ask the user for the current address. Don't scan the network.
 - ModemManager is active on the Pi; the student can disable it.
@@ -226,7 +230,7 @@ What SITL can't tell us: the low, heavy pack's effect on stability, real vibrati
 3. **GPS outdoors** (3D fix, 8+ satellites) and the **compass** question (probably in the GPS module).
 4. **Student setup, props off:** radio and accelerometer calibration, a props-off motor test for frame 18's order and directions.
 5. **Tethered manual hover** (`TEST_CARD_hover.md`, after `TEST_CARD_lift.md`). Then run `python -m flight.tools.flight_log <log>.BIN` on its log: hover throttle and current replace the guesses; the altitude-vs-climb gap must be well under 0.25 m; any WARNING is a no-go until understood. Put the real hover throttle into `flying_pupper_6s.json` (`hoverThrOut`) and re-run SITL.
-6. **Before the first hop:** TA review of the patches (`integration/`, five now) and the flight pose; step 1 resolved; the service bench test on the Pi (watch for loop overruns with the robot stack running); then `TEST_CARD_hop.md`.
+6. **Before the first hop:** TA review of the patches (`integration/`, six now) and of `flight_pose_controller` (pose, gains, and that it has no e-stop on purpose). Then, props off, student at the robot: apply the patches in `~/gemini_pupper`, restart the stack, and on a stand run `flight_pose` and hold 5+ min, switching back to walking ten times (`hop_walk_cycle.md` step 5); step 1 resolved; the service bench test on the Pi (watch for loop overruns with the robot stack running); then `TEST_CARD_hop.md`.
 7. **Decide D-climb-1** (DECISIONS): the liftoff overshoot is real (about 0.9 m/s true), and the 1 m/s check aborts some hops. First thing to try: `climb_step_pwm` 130 (5 of 5 holds in SITL against 2 of 5 at 160), after looking at the hover log's climb rate (`flight_log`). Filtering the check would only hide real speed.
 8. **Software still open** (no hardware needed):
    - A slowly drifting barometer is invisible to every check (D-baro-1); only the pilot and tether cover it.
