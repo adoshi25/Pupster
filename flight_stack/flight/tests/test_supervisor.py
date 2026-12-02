@@ -661,6 +661,28 @@ def test_steady_climb_and_hold_pass_the_altitude_consistency_check():
     assert r.sup.state == State.HOLD
 
 
+def test_downwash_at_liftoff_is_not_a_stuck_baro_but_later_it_is():
+    """D-baro-2: the barometer lags the climb rate by 0.3 m in the first 2 s of CLIMB (downwash) -> keep climbing;
+    the same gap after the liftoff window -> LAND."""
+    r = Rig()
+    r.to_climb()
+    alt = 0.0
+    for _ in range(int(1.8 / DT)):  # climb rate 0.35 m/s, barometer moving only 0.05 m/s
+        alt += 0.05 * DT
+        r.link.set(climb_mps=0.35)
+        r.alt(alt)
+        r.tick()
+    assert r.sup.state == State.CLIMB, r.sup.status()
+    for _ in range(int(1.5 / DT)):  # still 0.3 m apart after the liftoff window
+        alt += 0.05 * DT
+        r.link.set(climb_mps=0.35)
+        r.alt(alt)
+        r.tick()
+        if r.sup.state != State.CLIMB:
+            break
+    assert r.sup.state == State.LANDING and "disagrees with the vertical speed" in r.sup.land_reason
+
+
 def test_dead_baro_in_flight_lands():
     r = Rig()
     r.to_hold()

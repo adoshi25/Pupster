@@ -351,16 +351,18 @@ def altitude_vs_climb(samples: Sequence[tuple], window_s: float) -> Optional[tup
     return integral, window[-1][1] - window[0][1]
 
 
-def check_altitude_consistent(samples: Sequence[tuple], cfg: FlightConfig) -> Reason:
-    """The altitude estimate must move the way the vertical speed says (a stuck barometer or EKF height doesn't)."""
+def check_altitude_consistent(samples: Sequence[tuple], cfg: FlightConfig, liftoff: bool = False) -> Reason:
+    """The altitude estimate must move the way the vertical speed says (a stuck barometer or EKF height doesn't).
+    liftoff: the first seconds of CLIMB, in the props' own downwash (D-baro-2): a wider tolerance."""
     got = altitude_vs_climb(samples, cfg.alt_consistency_window_s)
     if got is None:
         return None
     by_speed, by_alt = got
-    if abs(by_speed - by_alt) > cfg.alt_consistency_max_m:
+    limit = cfg.alt_consistency_liftoff_max_m if liftoff else cfg.alt_consistency_max_m
+    if abs(by_speed - by_alt) > limit:
         return (f"altitude estimate disagrees with the vertical speed: the climb rate says {by_speed:+.2f} m over "
                 f"{cfg.alt_consistency_window_s:g} s, the altitude moved {by_alt:+.2f} m (limit "
-                f"{cfg.alt_consistency_max_m:g} m apart; stuck barometer?). Pilot: if it keeps climbing, take over")
+                f"{limit:g} m apart; stuck barometer?). Pilot: if it keeps climbing, take over")
     return None
 
 
@@ -483,7 +485,7 @@ def inflight_reasons(t: Telemetry, cfg: FlightConfig, *, target_m: float, takeof
                      pupper: Optional[PupperReport], loop_period_s: Optional[float],
                      pack: Optional[PackState] = None, vertical: Sequence[tuple] = (),
                      motors_saturated_s: Sequence[float] = (), motor_full_pwm: Optional[int] = None,
-                     cross: Optional[tuple] = None) -> List[str]:
+                     cross: Optional[tuple] = None, liftoff: bool = False) -> List[str]:
     """Every in-flight reason to LAND, in priority order. Empty list = keep going.
 
     cross: (start lat/lon, heading rad, distance m) during a cross (D-cross-1), else None."""
@@ -495,7 +497,7 @@ def inflight_reasons(t: Telemetry, cfg: FlightConfig, *, target_m: float, takeof
         check_ekf(t, cfg, cfg.flight_telemetry_max_age_s),
         check_baro_flight(t),
         check_altitude_plausible(t, cfg),
-        check_altitude_consistent(vertical, cfg),
+        check_altitude_consistent(vertical, cfg, liftoff),
         check_altitude_limits(t.altitude.value_m, target_m, cfg) if t.altitude else None,
         check_tilt(t, cfg),
         check_motors(motors_saturated_s, cfg, motor_full_pwm),

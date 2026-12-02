@@ -138,6 +138,11 @@ class FlightConfig:
     # ArduPilot still called it healthy. The vertical speed kept telling the truth, so compare the two.
     alt_consistency_window_s: float = 1.0  # PROPOSAL: over the last 1 s in CLIMB or HOLD ...
     alt_consistency_max_m: float = 0.25  # PROPOSAL: ... the climb rate's integral and the altitude change may differ by 0.25 m
+    # D-baro-2 (first outdoor hops, 2026-12-01): at liftoff the props' downwash raises the pressure at the barometer
+    # (ground effect), so it reads low while the climb rate is right: the 0.25 m check landed a real climb at +0.34
+    # vs +0.06 m. For the first 2 s of CLIMB the two may differ by 0.6 m; a barometer frozen at liftoff still lands.
+    alt_consistency_liftoff_s: float = 2.0  # PROPOSAL
+    alt_consistency_liftoff_max_m: float = 0.6  # PROPOSAL
     # Battery (DECISIONS D-bat-6..9): 5200 mAh 100C 6S. ~45 A hover is ~9C, so sag is small (~0.2 V/cell);
     # landing is driven by mAh used, with sustained-sag and floor voltage checks behind it.
     battery_capacity_mah: float = 5200.0  # fixed: 5200 mAh, confirmed by the student
@@ -258,6 +263,9 @@ class FlightConfig:
             problems.append("hold_lead_max_m must be 0 to 0.25 m, or a hop can hold well below its target")
         if not (0.0 <= self.hold_lead_s <= self.override_min_gap_s + 0.1):
             problems.append(f"hold_lead_s must be between 0 and the override gap + 0.1 s: a longer lead holds below the target")
+        if not (0.0 <= self.alt_consistency_liftoff_s <= 3.0
+                and self.alt_consistency_max_m <= self.alt_consistency_liftoff_max_m <= 0.8):
+            problems.append("alt_consistency_liftoff: 0-3 s, and a tolerance between the normal one and 0.8 m")
         if not (0.0 < self.alt_consistency_max_m <= 0.5 and 0.5 <= self.alt_consistency_window_s <= 2.0):
             problems.append("the altitude-vs-climb check needs a limit in (0, 0.5] m over a 0.5 to 2 s window, or a stuck "
                             "barometer climbs too far before it trips (D-baro-1)")

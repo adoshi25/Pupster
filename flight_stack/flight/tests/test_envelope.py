@@ -336,6 +336,15 @@ def test_altitude_moves_with_the_climb_rate():
     assert E.check_altitude_consistent(_samples(-0.4, 0.0), CFG)  # either direction
 
 
+def test_liftoff_tolerance_is_wider_but_bounded():
+    """D-baro-2: at liftoff the downwash makes the barometer read low; the first outdoor hop had +0.34 vs +0.06 m."""
+    seen = _samples(0.34, 0.06)
+    assert E.check_altitude_consistent(seen, CFG)  # the normal 0.25 m check lands it
+    assert E.check_altitude_consistent(seen, CFG, liftoff=True) is None  # in the liftoff window: allowed
+    r = E.check_altitude_consistent(_samples(0.8, 0.0), CFG, liftoff=True)  # a barometer frozen at liftoff
+    assert r and "0.6 m apart" in r
+
+
 def test_altitude_consistency_needs_a_full_window():
     assert E.check_altitude_consistent([], CFG) is None
     assert E.check_altitude_consistent(_samples(0.6, 0.0, seconds=0.5), CFG) is None  # too short to judge

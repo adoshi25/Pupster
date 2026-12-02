@@ -493,7 +493,9 @@ class Supervisor:
         reasons = E.inflight_reasons(t, self.cfg, target_m=self.height_m, takeoff_gps=self.takeoff_gps,
                                      pupper=self.pupper, loop_period_s=self.last_period, pack=self.pack(),
                                      vertical=list(self._vertical), motors_saturated_s=self._track_motors(t),
-                                     motor_full_pwm=self.motor_full, cross=self._cross_line())
+                                     motor_full_pwm=self.motor_full, cross=self._cross_line(),
+                                     liftoff=(self.state == State.CLIMB
+                                              and self.clock() - self.state_since < self.cfg.alt_consistency_liftoff_s))
         if self.mission == "cross":
             self.cross_progress = E.cross_progress(t, self.takeoff_gps, self.cross_heading_rad)
         if reasons:
