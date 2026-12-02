@@ -112,6 +112,7 @@ class Supervisor:
         self.last_period: Optional[float] = None
         # ground altitude history, for the "barometer steady" check
         self._ground_alts: Deque[Tuple[float, float]] = collections.deque()
+        self._last_rezero: Optional[float] = None  # D-baro-4
         # (t, altitude, climb rate) while airborne, for the altitude-vs-climb check (D-baro-1)
         self._vertical: Deque[Tuple[float, float, float]] = collections.deque()
         self._vertical_source: Optional[str] = None
@@ -364,6 +365,8 @@ class Supervisor:
         self._update_params()
         if t.armed:
             self._to_passive("the drone was armed by someone else (not the supervisor)")
+            return
+        self._maybe_rezero(t, now)
 
     def _tick_landed(self, t: Telemetry, now: float) -> None:
         if self._lost(t):
@@ -702,6 +705,25 @@ class Supervisor:
             self._ground_alts.append((now, t.altitude.value_m))
         while self._ground_alts and self._ground_alts[0][0] < now - self.cfg.baro_steady_window_s:
             self._ground_alts.popleft()
+
+    def _maybe_rezero(self, t: Telemetry, now: float) -> None:
+        """D-baro-4: re-zero a wandering barometer while READY, disarmed, on the ground and steady."""
+        cfg = self.cfg
+        if not cfg.auto_rezero or t.armed is not False or t.altitude is None or t.altitude.age_s > 1.0:
+            return
+        if abs(t.altitude.value_m) <= cfg.auto_rezero_above_m:
+            return
+        if t.landed_state not in (None, LANDED_ON_GROUND) or not hasattr(self.link, "rezero_baro"):
+            return
+        if self._last_rezero is not None and now - self._last_rezero < cfg.auto_rezero_every_s:
+            return
+        window = self._ground_window(now)
+        if len(window) < 2 or max(window) - min(window) > cfg.baro_steady_max_spread_m:
+            return  # moving, or not enough history: not now
+        self._last_rezero = now
+        self.link.rezero_baro()
+        self._ground_alts.clear()  # the steady check starts again from the new zero
+        self._event(f"barometer re-zeroed on the ground (it read {t.altitude.value_m:+.2f} m)")
 
     def _ground_window(self, now: float) -> List[float]:
         """Altitudes over the steady window, or [] if the history doesn't cover it yet."""

@@ -374,6 +374,15 @@ class FakeVehicle:
         elif cmd == mavlink.MAV_CMD_DO_SET_MODE:
             ok = self.set_mode(int(m.param2), "mavlink")
             self._ack(cmd, mavlink.MAV_RESULT_ACCEPTED if ok else mavlink.MAV_RESULT_FAILED)
+        elif cmd == mavlink.MAV_CMD_PREFLIGHT_CALIBRATION:
+            # GCS_Common.cpp: refused armed; param3 = 1 re-zeroes the barometer (ground pressure) at the current height
+            if self.armed or int(round(m.param3)) != 1:
+                self._ack(cmd, mavlink.MAV_RESULT_DENIED if self.armed else mavlink.MAV_RESULT_UNSUPPORTED)
+            else:
+                self.baro_drift = -self.z
+                self.rezero_count = getattr(self, "rezero_count", 0) + 1
+                self.log("Barometer calibration complete")
+                self._ack(cmd, mavlink.MAV_RESULT_ACCEPTED)
         elif cmd == mavlink.MAV_CMD_DO_FLIGHTTERMINATION:
             # GCS_Common.cpp: only with Advanced Failsafe (A19)
             if not self.params.get("AFS_ENABLE"):

@@ -320,6 +320,14 @@ class MavLink:
                                    mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0, arm, param2, 0, 0, 0, 0, 0)
         self._note("arm" if arm else "disarm")
 
+    def rezero_baro(self) -> None:
+        """MAV_CMD_PREFLIGHT_CALIBRATION, ground pressure only (param3 = 1): today's pressure becomes 0 m relative
+        altitude. ArduPilot refuses any calibration while armed. The supervisor sends it only READY, disarmed and on
+        the ground (D-baro-4)."""
+        self.mav.command_long_send(self.cfg.target_system, self.cfg.target_component,
+                                   mavlink.MAV_CMD_PREFLIGHT_CALIBRATION, 0, 0, 0, 1, 0, 0, 0, 0)
+        self._note("re-zero barometer")
+
     def flight_termination(self, *, i_understand_the_drone_will_fall: bool = False) -> None:
         """MAV_CMD_DO_FLIGHTTERMINATION: disarms at once and the drone falls (needs AFS; A19).
 

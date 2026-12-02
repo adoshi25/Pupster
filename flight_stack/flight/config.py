@@ -116,6 +116,12 @@ class FlightConfig:
     battery_rest_min_v_per_cell: float = 23.5 / 6  # PROPOSAL, team decision D-bat-10: 23.5 V for 6S at rest to arm
     baro_steady_window_s: float = 2.0  # PROPOSAL: on the ground, look at the last 2 s of altitude...
     baro_steady_max_spread_m: float = 0.3  # PROPOSAL: ... it must stay within 0.3 m peak to peak
+    # D-baro-4 (2026-12-01): outdoors the barometer zero wandered 0.6-2 m in minutes (sun, warm-up). While READY,
+    # disarmed, on the ground and steady, the supervisor re-zeroes it (MAV_CMD_PREFLIGHT_CALIBRATION, ground pressure)
+    # when it reads more than auto_rezero_above_m, at most every auto_rezero_every_s. ArduPilot refuses it armed.
+    auto_rezero: bool = True  # PROPOSAL
+    auto_rezero_above_m: float = 0.2  # PROPOSAL
+    auto_rezero_every_s: float = 10.0  # PROPOSAL
     ground_max_abs_alt_m: float = 0.5  # PROPOSAL: on the ground the relative altitude reads within 0.5 m of zero
     pupper_report_max_age_s: float = 2.0  # PROPOSAL: Pupper's readiness report must be this fresh to arm
     require_pupper_report: bool = True  # PROPOSAL: no hop without a fresh "Pupper ready" report
