@@ -638,7 +638,7 @@ def test_frozen_altitude_with_a_climb_rate_lands():
     r.to_hold()
     r.tick(1.5)  # the rig's step from 0 to 0.5 m leaves the window
     assert r.sup.state == State.HOLD, r.sup.status()
-    r.link.set(climb_mps=0.4)  # the drone climbs (vertical speed) but the altitude estimate stays at 0.5 m
+    r.link.set(climb_mps=0.6)  # the drone climbs (vertical speed) but the altitude estimate stays at 0.5 m
     r.tick(1.2)
     assert r.sup.state == State.LANDING
     assert "disagrees with the vertical speed" in r.sup.land_reason
@@ -667,15 +667,15 @@ def test_downwash_at_liftoff_is_not_a_stuck_baro_but_later_it_is():
     r = Rig()
     r.to_climb()
     alt = 0.0
-    for _ in range(int(1.8 / DT)):  # climb rate 0.35 m/s, barometer moving only 0.05 m/s
+    for _ in range(int(1.8 / DT)):  # climb rate 0.55 m/s, barometer moving only 0.05 m/s
         alt += 0.05 * DT
-        r.link.set(climb_mps=0.35)
+        r.link.set(climb_mps=0.55)
         r.alt(alt)
         r.tick()
     assert r.sup.state == State.CLIMB, r.sup.status()
-    for _ in range(int(1.5 / DT)):  # still 0.3 m apart after the liftoff window
+    for _ in range(int(1.5 / DT)):  # still 0.5 m apart after the liftoff window
         alt += 0.05 * DT
-        r.link.set(climb_mps=0.35)
+        r.link.set(climb_mps=0.55)
         r.alt(alt)
         r.tick()
         if r.sup.state != State.CLIMB:

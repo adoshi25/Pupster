@@ -137,7 +137,7 @@ class FlightConfig:
     # D-baro-1 (SITL): a frozen barometer kept the altitude estimate at 0 while the drone climbed past 7 m, and
     # ArduPilot still called it healthy. The vertical speed kept telling the truth, so compare the two.
     alt_consistency_window_s: float = 1.0  # PROPOSAL: over the last 1 s in CLIMB or HOLD ...
-    alt_consistency_max_m: float = 0.25  # PROPOSAL: ... the climb rate's integral and the altitude change may differ by 0.25 m
+    alt_consistency_max_m: float = 0.4  # PROPOSAL: ... may differ by 0.4 m (0.25 until D-baro-3: hover noise under Pupper)
     # D-baro-2 (first outdoor hops, 2026-12-01): at liftoff the props' downwash raises the pressure at the barometer
     # (ground effect), so it reads low while the climb rate is right: the 0.25 m check landed a real climb at +0.34
     # vs +0.06 m. For the first 2 s of CLIMB the two may differ by 0.6 m; a barometer frozen at liftoff still lands.

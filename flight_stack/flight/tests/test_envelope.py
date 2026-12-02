@@ -330,16 +330,16 @@ def _samples(climb, dalt_per_s, seconds=1.2, dt=0.1, t0=NOW):
 def test_altitude_moves_with_the_climb_rate():
     assert E.check_altitude_consistent(_samples(0.3, 0.3), CFG) is None  # a normal climb
     assert E.check_altitude_consistent(_samples(0.0, 0.0), CFG) is None  # a hover
-    assert E.check_altitude_consistent(_samples(0.5, 0.3), CFG) is None  # 0.2 m apart over 1 s: inside 0.25
-    r = E.check_altitude_consistent(_samples(0.4, 0.0), CFG)  # the frozen-baro case: speed says climbing, alt stuck
-    assert r and "+0.40 m" in r and "+0.00 m" in r and "0.25 m" in r and "take over" in r
-    assert E.check_altitude_consistent(_samples(-0.4, 0.0), CFG)  # either direction
+    assert E.check_altitude_consistent(_samples(0.6, 0.3), CFG) is None  # 0.3 m apart over 1 s: inside 0.4 (D-baro-3)
+    r = E.check_altitude_consistent(_samples(0.5, 0.0), CFG)  # the frozen-baro case: speed says climbing, alt stuck
+    assert r and "+0.50 m" in r and "+0.00 m" in r and "0.4 m" in r and "take over" in r
+    assert E.check_altitude_consistent(_samples(-0.5, 0.0), CFG)  # either direction
 
 
 def test_liftoff_tolerance_is_wider_but_bounded():
     """D-baro-2: at liftoff the downwash makes the barometer read low; the first outdoor hop had +0.34 vs +0.06 m."""
-    seen = _samples(0.34, 0.06)
-    assert E.check_altitude_consistent(seen, CFG)  # the normal 0.25 m check lands it
+    seen = _samples(0.55, 0.06)
+    assert E.check_altitude_consistent(seen, CFG)  # the normal 0.4 m check lands it
     assert E.check_altitude_consistent(seen, CFG, liftoff=True) is None  # in the liftoff window: allowed
     r = E.check_altitude_consistent(_samples(0.8, 0.0), CFG, liftoff=True)  # a barometer frozen at liftoff
     assert r and "0.6 m apart" in r
