@@ -199,7 +199,7 @@ footer a:hover{text-decoration:underline}
     <a href="#build">Build it</a>
     <a href="#gemini">Gemini</a>
     <a href="#next">What's next</a>
-    <a class="gh" href="https://github.com/adoshi25/gemini_pupper/tree/cross">GitHub</a>
+    <a class="gh" href="https://github.com/adoshi25/gemini_pupper/tree/flying-pupper-final">GitHub</a>
   </div>
 </nav>
 
@@ -214,7 +214,7 @@ footer a:hover{text-decoration:underline}
     <div class="ctas">
       <a class="btn solid" href="#build">Build one</a>
       <a class="btn" href="#flights">Watch it fly</a>
-      <a class="btn" href="https://github.com/adoshi25/gemini_pupper/tree/cross">Code on GitHub</a>
+      <a class="btn" href="https://github.com/adoshi25/gemini_pupper/tree/flying-pupper-final">Code on GitHub</a>
     </div>
     <div class="stats">
       <div><b>10&Prime;</b><span>props, 425 mm frame</span></div>
@@ -420,7 +420,7 @@ footer a:hover{text-decoration:underline}
         <figure><img src="assets/media/gps.jpg" alt="SEQURE M10 GPS module being wired" loading="lazy"></figure></div>
 
       <div class="step"><div><h3>Flash ArduPilot and set it up</h3>
-        <p>ArduCopter 4.7.3 for the <code>RadiolinkF405</code> target. Calibrate accelerometers, compass and radio, set the transmitter's receiver failsafe to no pulses, then set these (our full file is <a href="https://github.com/adoshi25/gemini_pupper/blob/cross/flight_stack/flight/params/golden.parm"><code>golden.parm</code></a>):</p>
+        <p>ArduCopter 4.7.3 for the <code>RadiolinkF405</code> target. Calibrate accelerometers, compass and radio, set the transmitter's receiver failsafe to no pulses, then set these (our full file is <a href="https://github.com/adoshi25/gemini_pupper/blob/flying-pupper-final/flight_stack/flight/params/golden.parm"><code>golden.parm</code></a>):</p>
         <div class="scroll"><table class="stack"><thead><tr><th>Switch / parameter</th><th>Value</th><th>What it does</th></tr></thead><tbody>
           <tr><td>ch5, knob VrA</td><td><code>RC5_OPTION 153</code></td><td>arm / disarm</td></tr>
           <tr><td>ch6, knob VrB</td><td><code>FLTMODE_CH 6</code></td><td>Stabilize · AltHold · Loiter</td></tr>
@@ -498,7 +498,7 @@ footer a:hover{text-decoration:underline}
     <div class="two">
       <div>
         <p style="margin:12px 0 0;font-weight:600">1. Get the code and set up Gemini Pupper</p>
-        <div class="codebox"><pre><code>git clone -b cross https://github.com/adoshi25/gemini_pupper.git ~/gemini_pupper
+        <div class="codebox"><pre><code>git clone -b flying-pupper-final https://github.com/adoshi25/gemini_pupper.git ~/gemini_pupper
 cd ~/gemini_pupper
 robot/setup.sh          <span class="c"># Node, web app, asks for your API key</span>
 python3 lab/test.py     <span class="c"># tests with a fake robot, nothing moves</span></code></pre></div>
@@ -577,9 +577,9 @@ ssh -N -L 8000:localhost:8000 pi@pupper&lt;N&gt;.local
     </div>
     <div>
       <h4>Code</h4>
-      <a href="https://github.com/adoshi25/gemini_pupper/tree/cross">GitHub: adoshi25/gemini_pupper (cross)</a>
-      <a href="https://github.com/adoshi25/gemini_pupper/tree/cross/flight_stack">Flight stack</a>
-      <a href="https://github.com/adoshi25/gemini_pupper/tree/cross/docs/assets/models">STL files</a>
+      <a href="https://github.com/adoshi25/gemini_pupper/tree/flying-pupper-final">GitHub: adoshi25/gemini_pupper (flying-pupper-final)</a>
+      <a href="https://github.com/adoshi25/gemini_pupper/tree/flying-pupper-final/flight_stack">Flight stack</a>
+      <a href="https://github.com/adoshi25/gemini_pupper/tree/flying-pupper-final/docs/assets/models">STL files</a>
       <a href="https://github.com/sippeyxp/gemini-pupper">Original Gemini Pupper</a>
     </div>
   </div>
@@ -672,7 +672,7 @@ let lastG = '';
 plist.innerHTML = PARTS.map(p => { const h = p.g !== lastG ? `<h4>${p.g === 'Bought' ? 'Bought (Amazon)' : p.g === 'Printed' ? 'Printed (STL)' : 'The dog'}</h4>` : ''; lastG = p.g;
   return h + `<button type="button" data-id="${p.id}" aria-pressed="false">${esc(p.name)}<small>${p.qty > 1 ? '×' + p.qty : ''}</small></button>`; }).join('');
 function showDetail(p) {
-  const buy = p.url ? `<a class="btn solid" href="${esc(p.url)}">Buy on Amazon ↗</a>` : p.stl && typeof p.stl === 'string' ? `<a class="btn" href="https://github.com/adoshi25/gemini_pupper/raw/cross/docs/assets/models/${esc(p.stl)}">Download STL ↗</a>` : '';
+  const buy = p.url ? `<a class="btn solid" href="${esc(p.url)}">Buy on Amazon ↗</a>` : p.stl && typeof p.stl === 'string' ? `<a class="btn" href="https://github.com/adoshi25/gemini_pupper/raw/flying-pupper-final/docs/assets/models/${esc(p.stl)}">Download STL ↗</a>` : '';
   $('#pdetail').innerHTML = `<div><h3>${esc(p.name)}</h3><div class="meta">${p.brand ? `<span>${esc(p.brand)}</span>` : ''}<span>qty ${p.qty}</span>${p.g === 'Bought' ? `<span>${esc(money(p.price))}${p.price!=null&&p.qty>1?' each':''}</span>` : ''}</div>
     <p><b style="color:#fff">Must match:</b> ${esc(p.must)}</p><p>${esc(p.why)}</p>${buy}</div>
     <img src="assets/media/${esc(p.photo)}.jpg" alt="Our ${esc(p.name)}" loading="lazy">`;
