@@ -64,6 +64,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -289,16 +290,46 @@ def reference_message_data(trick: Trick) -> list[float]:
     return data
 
 
+# Experiment switch: walk with another locomotion policy instead of the course default, e.g.
+#   GEMINI_WALK_POLICY=~/drone_v3_wide.json robot/start.sh   (after robot/stop.sh)
+# Unset = the course default, exactly as before. The file must use the same observation contract
+# as the robot's controller (deploy.sh checks this for the square slot); this only checks the basics.
+WALK_POLICY_ENV = "GEMINI_WALK_POLICY"
+
+
+def walk_policy_override() -> tuple[Path, float] | None:
+    """(path, top forward speed) of the GEMINI_WALK_POLICY file, or None when it isn't set."""
+    raw = os.environ.get(WALK_POLICY_ENV, "").strip()
+    if not raw:
+        return None
+    path = Path(raw).expanduser().resolve()
+    if not path.is_file():
+        raise FileNotFoundError(f"{WALK_POLICY_ENV}={raw}: no such file")
+    spec = json.loads(path.read_text())
+    want = {"contract_version": 2, "single_observation_size": 48, "observation_history": 20}
+    wrong = {k: spec.get(k) for k, v in want.items() if spec.get(k) != v}
+    if wrong:
+        raise ValueError(f"{WALK_POLICY_ENV}={raw}: not a walking policy this controller runs ({wrong}, want {want})")
+    vx = spec.get("command_clip", {}).get("vx", [-WALK_SPEED_CAP, WALK_SPEED_CAP])
+    return path, min(WALK_SPEED_CAP, abs(float(vx[0])), abs(float(vx[1])))
+
+
 def walk_controller_params(base: dict) -> dict:
     """The gemini_walk controller: the course default controller, able to run and to
-  play reference tricks, with no joystick game features."""
+  play reference tricks, with no joystick game features. With GEMINI_WALK_POLICY set, it
+  walks with that policy instead, capped at the speed that policy was trained for."""
     params = dict(base)
     params.pop("chord_partner", None)
+    cap = WALK_SPEED_CAP
+    override = walk_policy_override()
+    if override is not None:
+        path, cap = override
+        params["model_path"] = str(path)
     params.update(
         game_buttons=False,
-        speed_cap=WALK_SPEED_CAP,
-        max_vx_forward=WALK_SPEED_CAP,
-        max_vx_backward=WALK_SPEED_CAP,
+        speed_cap=cap,
+        max_vx_forward=cap,
+        max_vx_backward=cap,
         reference_tricks=True,
     )
     return params
