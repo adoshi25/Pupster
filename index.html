@@ -71,6 +71,8 @@ h2 em{font-style:italic}
 h3{font-weight:400;font-size:32px;line-height:1.1;color:var(--ink);margin:0 0 var(--s1)}
 .media{border-radius:var(--r);overflow:hidden;background:#000}
 .media video{width:100%}
+.media.yt{aspect-ratio:16/9}
+.media.yt iframe{display:block;width:100%;height:100%;border:0}
 
 /* 3D stages (design + hardware) */
 .stage3d{position:relative;background:radial-gradient(ellipse 70% 60% at 50% 38%,#ffffff 0%,#f1f0ec 60%,#e6e4de 100%);border-radius:var(--r);overflow:hidden;cursor:grab;touch-action:none}
@@ -252,7 +254,7 @@ footer p{max-width:380px}
 <section id="film">
   <div class="wrap">
     <div class="head rv"><div><span class="num">01</span><h2>Demo <em>video</em></h2></div></div>
-    <div class="media rv"><video controls playsinline preload="metadata" poster="media/film_poster.jpg" src="media/film.mp4"></video></div>
+    <div class="media yt rv"><iframe src="https://www.youtube-nocookie.com/embed/JLUI21RAcbc?rel=0" title="Pupster demo video" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
     <p class="team rv"><span>Team</span>Aaryan Doshi, Arun Tamura, Ryan Mago, Harrison Lee</p>
     <p class="thanks rv">Special thanks to TAs Ankush, JC, and the CS123 course staff!</p>
   </div>
@@ -488,7 +490,7 @@ if(matchMedia('(prefers-reduced-motion: reduce)').matches)document.querySelector
 /* smooth glide to the demo video, then start it */
 const toFilm=document.getElementById('toFilm');
 if(toFilm)toFilm.addEventListener('click',e=>{
-  const sec=document.getElementById('film');const vid=sec.querySelector('video');
+  const sec=document.getElementById('film');const vid=sec.querySelector('.media');
   if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
   e.preventDefault();
   sec.querySelectorAll('.rv').forEach(r=>r.classList.add('in'));
@@ -496,7 +498,7 @@ if(toFilm)toFilm.addEventListener('click',e=>{
   const dur=1100,t0=performance.now();const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
   document.documentElement.style.scrollBehavior='auto';
   (function step(t){const k=Math.min(1,(t-t0)/dur);scrollTo(0,y0+(y1-y0)*ease(k));
-    if(k<1)requestAnimationFrame(step);else{document.documentElement.style.scrollBehavior='';history.replaceState(null,'','#film');vid.play().catch(()=>{});}})(t0);
+    if(k<1)requestAnimationFrame(step);else{document.documentElement.style.scrollBehavior='';history.replaceState(null,'','#film');}})(t0);
 });
 
 const feed=document.getElementById('feedClaude');
