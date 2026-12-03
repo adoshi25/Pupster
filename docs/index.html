@@ -193,8 +193,9 @@ footer a:hover{text-decoration:underline}
   <div class="links">
     <a href="#idea">The idea</a>
     <a href="#flights">Flights</a>
+    <a href="#onshape">CAD</a>
     <a href="#parts">Parts</a>
-    <a href="#cad">Final CAD</a>
+    <a href="#cad">3D model</a>
     <a href="#build">Build it</a>
     <a href="#gemini">Gemini</a>
     <a href="#next">What's next</a>
@@ -271,11 +272,42 @@ footer a:hover{text-decoration:underline}
   </div>
 </section>
 
-<!-- 03 parts -->
+<!-- 03 CAD (Onshape) -->
+<section class="band dark" id="onshape" style="padding-top:0">
+  <div class="wrap">
+    <div class="head">
+      <div><p class="kicker">03 / CAD</p><h2>The CS123 Pupper, then the flight kit on top.</h2></div>
+      <p class="lede">We started from the course's Onshape model of Pupper v3.5 and designed the flight kit in the same document: a FeatureScript Part Studio that draws every bought, printed and cut part to its real size, mated onto Pupper's back.</p>
+    </div>
+    <div class="vgrid">
+      <figure>
+        <video src="assets/media/cad_intro.mp4" poster="assets/media/cad_intro.jpg" controls muted loop playsinline preload="metadata"></video>
+        <figcaption>One snap, and the flight kit appears: the full Onshape assembly, 34 instances.</figcaption>
+      </figure>
+      <div class="stackv">
+        <figure>
+          <video src="assets/media/cad_pupper_only.mp4" poster="assets/media/cad_pupper_only.jpg" controls muted loop playsinline preload="none"></video>
+          <figcaption>Before: the CS123 Pupper v3.5 assembly, unchanged.</figcaption>
+        </figure>
+        <div class="card" style="background:var(--carbon2);border-color:#2c3035">
+          <h3 style="color:var(--onc)">What the flight kit adds</h3>
+          <ul class="facts" style="margin-top:10px">
+            <li><span>Bought (Amazon)</span><b>13 instances</b></li>
+            <li><span>Printed PETG</span><b>9 instances</b></li>
+            <li><span>Cut carbon tubes</span><b>4 instances</b></li>
+            <li><span>Frame above the hip axis</span><b>145 mm</b></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 04 parts -->
 <section class="band dark" id="parts" style="padding-top:0">
   <div class="wrap">
     <div class="head">
-      <div><p class="kicker">03 / The hardware</p><h2>Every part, in 3D. Drag to turn it.</h2></div>
+      <div><p class="kicker">04 / The hardware</p><h2>Every part, in 3D. Drag to turn it.</h2></div>
       <p class="lede">Bought parts are simplified models drawn at the listing's real dimensions. Printed parts are the actual STL files we printed (download them from each part). Pupper is the course model.</p>
     </div>
     <div class="explorer">
@@ -310,7 +342,7 @@ footer a:hover{text-decoration:underline}
 <section class="band dark" id="cad">
   <div class="wrap">
     <div class="head">
-      <div><p class="kicker">04 / Final CAD</p><h2>The whole robot, standing, ready to fly.</h2></div>
+      <div><p class="kicker">05 / Final CAD in 3D</p><h2>The whole robot, standing, ready to fly.</h2></div>
       <p class="lede">The CS123 Pupper v3.5 from the course Onshape model, then with our flight kit on top, drawn to the Onshape dimensions: printed saddle and carbon standoffs, the frame 145 mm above the hip axis, battery, stack, GPS mast and prop guards. Switch between them, or pull it apart.</p>
     </div>
     <div class="asm">
@@ -347,7 +379,7 @@ footer a:hover{text-decoration:underline}
 <section class="band" id="build">
   <div class="wrap">
     <div class="head">
-      <div><p class="kicker">05 / Build it yourself</p><h2>From a box of parts to a first hover.</h2></div>
+      <div><p class="kicker">06 / Build it yourself</p><h2>From a box of parts to a first hover.</h2></div>
       <p class="lede">About two weekends of work once the parts arrive. You need a 3D printer (PETG), a soldering iron for the battery lead, and a laptop with Mission Planner or QGroundControl.</p>
     </div>
     <div class="steps">
@@ -422,7 +454,7 @@ footer a:hover{text-decoration:underline}
 <section class="band alt" id="gemini">
   <div class="wrap">
     <div class="head">
-      <div><p class="kicker">06 / Talk to it</p><h2>Gemini Pupper, now with a flight stack.</h2></div>
+      <div><p class="kicker">07 / Talk to it</p><h2>Gemini Pupper, now with a flight stack.</h2></div>
       <p class="lede">Gemini Live hears you and calls tools. The tools are Python on the robot, and they are the only way Gemini can move it. We added five flight tools and a supervisor that turns "fly over the fountain" into a bounded, pilot-approved flight.</p>
     </div>
     <div class="flow" aria-label="How a voice request reaches the flight controller">
@@ -502,7 +534,7 @@ ssh -N -L 8000:localhost:8000 pi@pupper&lt;N&gt;.local
 <section class="band" id="testing">
   <div class="wrap two" style="align-items:center">
     <div>
-      <p class="kicker">07 / Tested before it flew</p>
+      <p class="kicker">08 / Tested before it flew</p>
       <h2>Simulated in MuJoCo, then in real ArduPilot code.</h2>
       <p class="lede">The physics model sized the motors and battery and stress-tested landings, wind and delays. The flight stack runs against ArduCopter 4.7.3 in software-in-the-loop, and 493 automated tests check every abort path without hardware.</p>
       <ul class="facts" style="margin-top:20px;max-width:440px">
@@ -520,7 +552,7 @@ ssh -N -L 8000:localhost:8000 pi@pupper&lt;N&gt;.local
 <section class="band alt future" id="next">
   <div class="wrap">
     <div class="head">
-      <div><p class="kicker">08 / What's next</p><h2>Where Pupperster goes from here.</h2></div>
+      <div><p class="kicker">09 / What's next</p><h2>Where Pupperster goes from here.</h2></div>
       <p class="lede">The cross is the first trick that needs both halves of the robot. These need them working together.</p>
     </div>
     <div class="cards">
