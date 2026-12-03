@@ -129,6 +129,8 @@ tfoot td{font-weight:700;border-bottom:0}
 .asm .viewer{min-height:540px}
 .ctrls{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-top:14px;color:var(--onc2);font-size:15px}
 .ctrls label{display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}
+.seg{display:inline-flex;border:1.5px solid #4a4f56;border-radius:999px;overflow:hidden}.seg button{all:unset;cursor:pointer;padding:0 16px;min-height:42px;display:flex;align-items:center;color:#cfd2d6;font-weight:600;font-size:14.5px}.seg button[aria-pressed=true]{background:#fff;color:#111}.seg button:focus-visible{outline:3px solid #f5b400}
+.kitonly{transition:opacity .2s}
 .ctrls input[type=range]{width:180px;accent-color:#ff5a63}
 .ctrls input[type=checkbox]{width:20px;height:20px;accent-color:#ff5a63}
 .facts{display:grid;gap:10px;margin:0;padding:0;list-style:none}
@@ -309,15 +311,16 @@ footer a:hover{text-decoration:underline}
   <div class="wrap">
     <div class="head">
       <div><p class="kicker">04 / Final CAD</p><h2>The whole robot, standing, ready to fly.</h2></div>
-      <p class="lede">This is the model we simulated: Pupper in its standing pose, the frame 145 mm above the hip axis, battery flat on the top plate, GPS on its mast, prop guards around 10-inch props.</p>
+      <p class="lede">The CS123 Pupper v3.5 from the course Onshape model, then with our flight kit on top, drawn to the Onshape dimensions: printed saddle and carbon standoffs, the frame 145 mm above the hip axis, battery, stack, GPS mast and prop guards. Switch between them, or pull it apart.</p>
     </div>
     <div class="asm">
       <div>
         <div class="viewer" id="av"><div class="load" id="avload">Loading assembly…</div><div class="hint">Drag to rotate · scroll or pinch to zoom</div></div>
         <div class="ctrls">
-          <label>Explode <input type="range" id="explode" min="0" max="160" value="0" aria-label="Exploded view distance"></label>
-          <label><input type="checkbox" id="spin" checked> Spin props</label>
-          <label><input type="checkbox" id="showGuards" checked> Prop guards</label>
+          <div class="seg" role="group" aria-label="What to show"><button type="button" data-kit="off" aria-pressed="false">CS123 Pupper</button><button type="button" data-kit="on" aria-pressed="true">+ flight kit</button></div>
+          <label class="kitonly">Explode <input type="range" id="explode" min="0" max="100" value="0" aria-label="Exploded view"></label>
+          <label class="kitonly"><input type="checkbox" id="spin" checked> Spin props</label>
+          <label class="kitonly"><input type="checkbox" id="showGuards" checked> Prop guards</label>
           <label><input type="checkbox" id="autorot"> Turntable</label>
         </div>
       </div>
@@ -333,7 +336,7 @@ footer a:hover{text-decoration:underline}
           <li><span>Clearance over Pupper's ears</span><b>20 mm</b></li>
           <li><span>Tip-over angle standing, with kit</span><b>20.5°</b></li>
         </ul>
-        <p class="mute" style="margin-top:16px;font-size:14.5px">Numbers from <code>prototype_v2</code>: MuJoCo with the motor's bench thrust table, at the 12.8 lb worst case. The printed saddle (rear plate, front brackets, adapter plate) is drawn as blocks here; turn the real parts in the viewer above.</p>
+        <p class="mute" style="margin-top:16px;font-size:14.5px">Numbers from <code>prototype_v2</code>: MuJoCo with the motor's bench thrust table, at the 12.8 lb worst case. Orange is printed PETG, black is carbon, the rest is bought.</p>
         <figure style="margin-top:18px"><img src="assets/media/pupper_drone.jpg" alt="The real Pupperster on a lab table: red Pupper body, green legs, carbon frame above" loading="lazy"><figcaption>The real one on the bench.</figcaption></figure>
       </div>
     </div>
@@ -756,45 +759,39 @@ if (!window.THREE) {
     let i = bs.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); i = (i + (e.key==='ArrowDown'||e.key==='ArrowRight' ? 1 : bs.length-1)) % bs.length; bs[i].focus(); select(bs[i].dataset.id); });
   select('frame');
 
-  /* assembly viewer */
+  /* assembly viewer: CS123 Pupper (Onshape meshes) + the flight kit from the Onshape FeatureScript dimensions */
   const av = makeView($('#av'), {fov:30});
-  const asm = new T.Group(), kit = new T.Group(), props = [], guards = [];
+  const asm = new T.Group(), kit = new T.Group(), props = [], guards = [], kparts = [];
   av.scene.add(asm); asm.add(kit);
-  const ground = new T.Mesh(new T.CircleGeometry(520, 64), new T.MeshStandardMaterial({color:0x1b1e22, roughness:1})); ground.position.z = 0; av.scene.add(ground);
+  const ground = new T.Mesh(new T.CircleGeometry(520, 64), new T.MeshStandardMaterial({color:0x1b1e22, roughness:1})); av.scene.add(ground);
   const grid = new T.PolarGridHelper(520, 8, 6, 64, 0x3a3f46, 0x30353b); grid.rotation.x = Math.PI/2; grid.position.z = .5; av.scene.add(grid);
-  const quat = q => new T.Quaternion(q[1], q[2], q[3], q[0]);
-  const col = a => new T.Color(a[0], a[1], a[2]);
-  Promise.all([loadSTL('pupper_body.stl'), loadSTL('pupper_legs.stl'), fetch('assets/models/flight_kit.json').then(r => r.json())]).then(([body, legs, prims]) => {
-    const zmin = 19 - 20;   // feet spheres (r 20 mm) touch the ground
-    asm.add(new T.Mesh(body, MAT.red), new T.Mesh(legs, MAT.green));
-    for (const p of prims) {
-      let m; const name = p.name || '';
-      const c = col(p.rgba);
-      let mat = name.startsWith('prop') ? new T.MeshStandardMaterial({color:0x8fb8e6, transparent:true, opacity:.22, side:T.DoubleSide, depthWrite:false})
-        : name === 'battery' ? MAT.bat : name.startsWith('frame') || name.startsWith('arm') ? MAT.carbon
-        : name === 'flight_stack' ? MAT.pcb : name === 'gps' ? MAT.blue : name.startsWith('motor') ? MAT.red
-        : p.type === 'capsule' ? MAT.orange : name.startsWith('mount') ? MAT.petg : new T.MeshStandardMaterial({color:c, metalness:.3, roughness:.5});
-      if (p.a) { const a = new T.Vector3(...p.a), b = new T.Vector3(...p.b), L = a.distanceTo(b);
-        m = new T.Mesh(new T.CylinderGeometry(p.r, p.r, L + (p.type === 'capsule' ? 2*p.r : 0), 12), mat);
-        m.position.copy(a).add(b).multiplyScalar(.5); m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0), b.clone().sub(a).normalize());
-        if (p.type === 'capsule') guards.push(m);
-        if (Math.abs(p.r - 5) < .01) m.material = MAT.carbon; }
-      else if (p.type === 'box') m = new T.Mesh(new T.BoxGeometry(p.size[0]*2, p.size[1]*2, p.size[2]*2), mat);
-      else if (p.type === 'cylinder') { m = new T.Mesh(new T.CylinderGeometry(p.size[0], p.size[0], p.size[1]*2, 48), mat); m.rotation.x = Math.PI/2; }
-      if (!m) continue;
-      if (!p.a) { m.position.set(...p.pos); const q = quat(p.quat); if (p.type === 'cylinder') m.quaternion.copy(q).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0), Math.PI/2)); else m.quaternion.copy(q); }
-      if (name.startsWith('prop')) { const pb = propBlades(254, 3, MAT.prop); pb.position.copy(m.position); pb.position.z -= 1; props.push(pb); kit.add(pb); }
-      (name.startsWith('mount') || (p.a && Math.abs(p.r - 5) < .01) ? asm : kit).add(m);
+  const PUP = M(0xd4d7dc, {roughness:.6, metalness:.1});
+  Promise.all([loadSTL('pupper_body.stl'), loadSTL('pupper_legs.stl'), fetch('assets/models/flight_kit_cad.json').then(r => r.json())]).then(([body, legs, parts]) => {
+    asm.add(new T.Mesh(body, PUP), new T.Mesh(legs, PUP));
+    for (const p of parts) {
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(p.p), 3)); g.computeVertexNormals();
+      const mat = M(new T.Color(...p.color).getHex(), p.kind === 'carbon' || p.group === 'frame' ? {roughness:.4} : p.group === 'motor' ? {metalness:.7, roughness:.3} : {});
+      let m = new T.Mesh(g, mat);
+      if (p.spin) { const c = new T.Vector3(p.spin[0], p.spin[1], 0); g.translate(-c.x, -c.y, 0); const h = new T.Group(); h.position.copy(c); h.add(m); h.userData.dir = p.spin[2]; props.push(h); m = h; }
+      if (p.group === 'guard') guards.push(m);
+      m.userData.base = m.position.clone(); m.userData.ex = new T.Vector3(...p.explode);
+      kparts.push(m); kit.add(m);
     }
-    asm.position.z = -zmin;
-    av.fit(asm, 1.05, new T.Vector3(1.1,-1.3,.75));
+    asm.position.z = 1;   // feet (r 20 mm) at z 19 → on the ground
+    av.fit(asm, 1.0, new T.Vector3(1.1,-1.3,.75));
     $('#avload').style.display = 'none';
   }).catch(() => { $('#avload').textContent = 'Could not load the assembly.'; });
   const ex = $('#explode'), sp = $('#spin'), sg = $('#showGuards'), ar = $('#autorot');
-  ex.addEventListener('input', () => { kit.position.z = +ex.value; });
+  const applyEx = () => { const f = +ex.value / 100; kparts.forEach(m => m.position.copy(m.userData.base).addScaledVector(m.userData.ex, f)); };
+  ex.addEventListener('input', applyEx);
   sg.addEventListener('change', () => guards.forEach(g => g.visible = sg.checked));
+  document.querySelectorAll('[data-kit]').forEach(b => b.addEventListener('click', () => {
+    const on = b.dataset.kit === 'on'; kit.visible = on;
+    document.querySelectorAll('[data-kit]').forEach(x => x.setAttribute('aria-pressed', x === b));
+    document.querySelectorAll('.kitonly').forEach(x => x.style.opacity = on ? 1 : .4);
+  }));
   if (reduce) sp.checked = false;
-  av.tick = () => { if (sp.checked) props.forEach((p, i) => p.rotation.z += (i % 3 === 0 ? .35 : -.35)); if (ar.checked) asm.rotation.z += .004; };
+  av.tick = () => { if (sp.checked && kit.visible) props.forEach(p => p.rotation.z += .35 * p.userData.dir); if (ar.checked) asm.rotation.z += .004; };
 }
 }
 </script>
