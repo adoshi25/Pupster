@@ -14,6 +14,14 @@ happened. In CS 123, Lab 6 (*Bringing Your Pupper to Life*), you write them.
 (Google DeepMind)**, original repo [sippeyxp/gemini-pupper](https://github.com/sippeyxp/gemini-pupper).
 This is the CS 123 version: tools in Python, trick policies, and safety checks.
 
+## Pupperster: the flying Pupper (this fork, `cross` branch)
+
+This fork adds a 10-inch quadcopter on Pupper's back and Gemini tools to fly it
+(`lab/part7_flight.py`, `flight_stack/`). The project site, with every part in
+3D, the bill of materials, build steps and install instructions, is in
+`docs/index.html`: https://adoshi25.github.io/gemini_pupper/ (once GitHub Pages
+is on: Settings → Pages → Deploy from a branch → `cross`, folder `/docs`).
+
 ## What's where
 
 You only work in `lab/`. Everything else is provided.

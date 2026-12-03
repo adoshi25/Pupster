@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pupperster: a robot dog that flies</title>
+<meta name="description" content="Pupperster is a Stanford Pupper v3.5 carrying a 10-inch quadcopter. It walks, takes off, flies over obstacles, lands and walks on, and you ask it to by voice through Gemini.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a build log from a student robotics lab: confident, plain, specific numbers.
+   IDEA: a robot dog's spec sheet + build manual, like the OpenDerm project page.
+   PICTURE: the real robot flying in the courtyard (video), then live 3D parts you can turn.
+   COLOUR and TYPE: Pupper red, PETG green, carbon black bands; Archivo + JetBrains Mono for code.
+   LAYOUT: full-bleed hero, numbered sections, dark carbon bands for the 3D viewers. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#111315);--ink:light-dark(#15171a,#eceae6);--mute:light-dark(#5b6068,#a3a7ad);
+--line:light-dark(#e3e1dc,#2a2d31);--soft:light-dark(#f4f2ee,#181b1e);
+--red:#d1242f;--redink:light-dark(#b81d27,#ff5a63);--green:light-dark(#178a42,#3ccf72);
+--carbon:#141619;--carbon2:#1d2024;--onc:#ecebe7;--onc2:#a7abb1}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Archivo,system-ui,sans-serif;overflow-x:clip}
+a{color:inherit}
+h1,h2,h3{font-weight:800;line-height:1.06;text-wrap:balance;margin:0}
+h2{font-size:clamp(30px,4.2vw,46px);letter-spacing:-.01em}
+h3{font-size:20px;line-height:1.2}
+p{margin:0 0 1em}
+code,pre{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:14px}
+code{background:var(--soft);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding:clamp(56px,7vw,104px) max(5vw,18px)}
+.band.alt{background:var(--soft)}
+.band.dark{background:var(--carbon);color:var(--onc)}
+.band.dark .mute{color:var(--onc2)}
+.mute{color:var(--mute)}
+.kicker{font-weight:600;color:var(--redink);margin:0 0 12px;font-size:15px}
+.dark .kicker{color:#ff6b73}
+.lede{font-size:19px;max-width:62ch;margin-top:16px}
+.dark .lede{color:var(--onc2)}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:46px;padding:0 20px;border-radius:999px;font-weight:600;text-decoration:none;border:1.5px solid currentColor;background:transparent;color:inherit;cursor:pointer;font:600 15.5px Archivo,sans-serif}
+.btn.solid{background:var(--red);border-color:var(--red);color:#fff}
+.btn:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #f5b400;outline-offset:2px}
+/* nav */
+nav.top{position:fixed;inset:0 0 auto;z-index:20;display:flex;align-items:center;gap:18px;padding:12px max(4vw,16px);transition:background .25s,box-shadow .25s;color:#fff}
+nav.top.solid{background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(10px);color:var(--ink);box-shadow:0 1px 0 var(--line)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;text-decoration:none}
+.logo svg{width:30px;height:30px}
+nav .links{display:flex;gap:4px;margin-left:auto;align-items:center;flex-wrap:wrap}
+nav .links a{text-decoration:none;font-weight:500;font-size:15px;padding:8px 10px;border-radius:8px}
+nav .links a:hover{background:color-mix(in srgb,currentColor 12%,transparent)}
+nav .gh{border:1.5px solid currentColor;border-radius:999px;padding:7px 14px!important}
+.menu{display:none;margin-left:auto;background:none;border:0;color:inherit;width:44px;height:44px;cursor:pointer}
+@media(max-width:900px){nav .links{display:none;position:absolute;top:100%;left:0;right:0;flex-direction:column;align-items:stretch;background:var(--bg);color:var(--ink);padding:8px 16px 16px;box-shadow:0 8px 20px #0003}
+ nav.open .links{display:flex}.menu{display:block}}
+/* hero */
+.hero{position:relative;min-height:min(92vh,880px);display:flex;align-items:flex-end;color:#fff;overflow:hidden;background:#2b2722}
+.hero video,.hero .poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#0007 0%,#0000 30%,#0000 45%,#000c 100%)}
+.hero .inner{position:relative;z-index:1;width:100%;max-width:1240px;margin:0 auto;padding:120px max(5vw,18px) 44px}
+.hero h1{font-size:clamp(44px,8vw,96px);letter-spacing:-.02em;max-width:12ch}
+.hero h1,.hero p{text-shadow:0 2px 18px #0009}
+.hero p{font-size:clamp(17px,2vw,21px);max-width:58ch;margin:18px 0 26px;color:#f1eee9}
+.hero .ctas{display:flex;gap:12px;flex-wrap:wrap}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;margin-top:40px;border-top:1px solid #fff4;padding-top:18px}
+.stats b{display:block;font-size:clamp(24px,3vw,34px);font-weight:800}
+.stats span{font-size:14px;color:#e6e1d8}
+@media(max-width:700px){.hero::after{background:linear-gradient(180deg,#0008 0%,#0004 35%,#000d 70%)}.stats{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:16px}}
+.vidctl{position:absolute;right:18px;bottom:18px;z-index:2;background:#0008;color:#fff;border:0;border-radius:999px;width:44px;height:44px;cursor:pointer}
+/* sections */
+.head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,5vw,72px);align-items:end;margin-bottom:40px}
+.head .lede{margin:0}
+@media(max-width:860px){.head{grid-template-columns:minmax(0,1fr)}}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+@media(max-width:860px){.cards{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:24px}
+.alt .card{background:var(--bg)}
+.card .n{font:500 13px "JetBrains Mono",monospace;color:var(--mute)}
+.card h3{margin:8px 0 10px}
+.card p{margin:0;color:var(--mute)}
+.route{margin-top:34px;border-radius:16px;overflow:hidden;border:1px solid var(--line);background:var(--bg)}
+.route svg{display:block;width:100%;height:auto}
+/* videos */
+.vgrid{display:grid;grid-template-columns:1.3fr 1fr;gap:16px}
+.vgrid .stackv{display:grid;gap:16px}
+@media(max-width:860px){.vgrid{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure video,figure img{width:100%;display:block;border-radius:12px;background:#000}
+figcaption{font-size:14.5px;color:var(--mute);margin-top:8px}
+.dark figcaption{color:var(--onc2)}
+/* parts explorer */
+.explorer{display:grid;grid-template-columns:290px minmax(0,1fr);gap:18px}
+@media(max-width:900px){.explorer{grid-template-columns:minmax(0,1fr)}}
+.plist{display:flex;flex-direction:column;gap:4px;max-height:640px;overflow:auto;padding-right:4px}
+.plist h4{margin:14px 6px 6px;font-size:13px;font-weight:600;color:var(--onc2)}
+.plist h4:first-child{margin-top:0}
+.plist button{all:unset;box-sizing:border-box;display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 12px;min-height:44px;border-radius:10px;cursor:pointer;color:var(--onc);font-size:15px}
+.plist button:hover{background:var(--carbon2)}
+.plist button[aria-pressed=true]{background:#fff;color:#111}
+.plist button small{color:inherit;opacity:.6;font-size:12.5px;white-space:nowrap}
+.plist button:focus-visible{outline:3px solid #f5b400}
+@media(max-width:900px){.plist{flex-direction:row;overflow-x:auto;max-height:none;padding-bottom:6px;scroll-snap-type:x mandatory}.plist h4{display:none}.plist button{flex:none;border:1px solid #333;scroll-snap-align:start}}
+.viewer{position:relative;background:radial-gradient(ellipse at 50% 40%,#2a2e33,#141619 75%);border-radius:16px;min-height:460px;overflow:hidden}
+.viewer canvas{position:absolute;inset:0;width:100%!important;height:100%!important;touch-action:none;cursor:grab}
+.viewer .hint{position:absolute;left:14px;bottom:12px;font-size:13px;color:#cfd2d6;background:#0007;padding:4px 10px;border-radius:999px;pointer-events:none}
+.viewer .load{position:absolute;inset:0;display:grid;place-items:center;color:#cfd2d6;font-size:15px;pointer-events:none}
+.viewer .size{position:absolute;right:14px;top:12px;font:500 12.5px "JetBrains Mono",monospace;color:#cfd2d6;background:#0007;padding:4px 10px;border-radius:999px}
+.detail{display:grid;grid-template-columns:minmax(0,1fr) 180px;gap:20px;margin-top:16px;background:var(--carbon2);border-radius:16px;padding:22px}
+.detail h3{font-size:22px}
+.detail .meta{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 12px}
+.detail .meta span{font-size:13px;background:#2c3035;color:#dfe1e4;padding:3px 10px;border-radius:999px}
+.detail p{color:var(--onc2);margin:0 0 12px}
+.detail img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px}
+.detail .btn{color:#fff}
+@media(max-width:600px){.detail{grid-template-columns:minmax(0,1fr)}.detail img{aspect-ratio:4/3}}
+/* table */
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:11px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;font-size:13.5px;color:var(--mute)}
+td.num,th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td a{color:var(--redink);font-weight:600;white-space:nowrap}
+tfoot td{font-weight:700;border-bottom:0}
+/* assembly */
+.asm{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:18px;align-items:start}
+@media(max-width:900px){.asm{grid-template-columns:minmax(0,1fr)}}
+.asm .viewer{min-height:540px}
+.ctrls{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-top:14px;color:var(--onc2);font-size:15px}
+.ctrls label{display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}
+.ctrls input[type=range]{width:180px;accent-color:#ff5a63}
+.ctrls input[type=checkbox]{width:20px;height:20px;accent-color:#ff5a63}
+.facts{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.facts li{display:flex;justify-content:space-between;gap:16px;border-bottom:1px solid #2c3035;padding:9px 0;font-size:15px}
+.facts li b{white-space:nowrap;font-variant-numeric:tabular-nums}
+/* build steps */
+.steps{counter-reset:s;display:grid;gap:22px}
+.step{display:grid;grid-template-columns:64px minmax(0,1fr) minmax(0,300px);gap:22px;padding:26px 0;border-top:1px solid var(--line)}
+.step::before{counter-increment:s;content:counter(s);font:800 40px/1 Archivo,sans-serif;color:var(--redink)}
+.step h3{font-size:23px;margin-bottom:10px}
+.step ul{margin:0;padding-left:20px}.step li{margin:4px 0}
+.step img{width:100%;border-radius:12px;aspect-ratio:4/3;object-fit:cover}
+@media(max-width:860px){.step{grid-template-columns:44px minmax(0,1fr)}.step::before{font-size:30px}.step>figure{grid-column:2}}
+.note{border-left:4px solid var(--red);background:var(--soft);padding:14px 18px;border-radius:0 10px 10px 0;margin:16px 0 0}
+.note b{color:var(--redink)}
+/* gemini */
+.flow{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;margin:8px 0 26px}
+.node{flex:1 1 150px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.node b{display:block;font-size:16px}
+.node small{display:block;color:var(--mute);font-size:13.5px;margin-top:4px}
+.node code{font-size:12.5px}
+.arrow{flex:0 0 28px;display:grid;place-items:center;color:var(--redink);font-weight:800}
+.node.pilot{border-color:var(--red);border-width:1.5px}
+@media(max-width:760px){.flow{flex-direction:column}.arrow{flex-basis:26px;transform:rotate(90deg)}}
+.chat{display:grid;gap:10px;max-width:640px}
+.msg{padding:12px 16px;border-radius:14px;max-width:88%;font-size:15.5px}
+.msg.you{background:var(--red);color:#fff;justify-self:end;border-bottom-right-radius:4px}
+.msg.bot{background:var(--bg);border:1px solid var(--line);border-bottom-left-radius:4px}
+.msg.tool{font:500 13px "JetBrains Mono",monospace;color:var(--mute);background:transparent;padding:2px 16px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px)}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+.states{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:14px 0 4px}
+.states span{font:500 12.5px "JetBrains Mono",monospace;padding:5px 9px;border-radius:6px;background:var(--bg);border:1px solid var(--line)}
+.states i{color:var(--mute);font-style:normal}
+.codebox{position:relative;margin:12px 0 22px}
+.codebox pre{background:var(--carbon);color:#e8e6e1;padding:18px 18px;border-radius:12px;overflow-x:auto;line-height:1.55;margin:0}
+.codebox pre .c{color:#8d949c}
+.codebox button{position:absolute;top:8px;right:8px;background:#2c3035;color:#e8e6e1;border:0;border-radius:8px;padding:0 12px;height:34px;cursor:pointer;font:500 13px Archivo,sans-serif}
+/* future */
+.future .card{border-top:4px solid var(--green)}
+footer{background:var(--carbon);color:var(--onc2);padding:48px max(5vw,18px) 36px;font-size:15px}
+footer .cols{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:28px}
+footer h4{color:var(--onc);margin:0 0 10px;font-size:15px}
+footer a{color:var(--onc);text-decoration:none;display:block;padding:3px 0}
+footer a:hover{text-decoration:underline}
+@media(max-width:760px){footer .cols{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media(max-width:600px){table{font-size:13.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;white-space:normal;color:var(--mute);font-weight:600}.stack td:empty{display:none}.stack td.num{text-align:start}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<nav class="top" id="nav" aria-label="Main">
+  <a class="logo" href="#top" aria-label="Pupperster home">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 9h8M19 9h8M9 9l4 4M23 9l-4 4"/><rect x="11" y="12" width="10" height="5" rx="1.5" fill="#d1242f" stroke="#d1242f"/><path d="M12 17l-2 8M20 17l2 8M14 17v8M18 17v8" stroke="#2fbf62"/></g></svg>
+    Pupperster
+  </a>
+  <button class="menu" id="menu" aria-label="Open menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <div class="links">
+    <a href="#idea">The idea</a>
+    <a href="#flights">Flights</a>
+    <a href="#parts">Parts</a>
+    <a href="#cad">Final CAD</a>
+    <a href="#build">Build it</a>
+    <a href="#gemini">Gemini</a>
+    <a href="#next">What's next</a>
+    <a class="gh" href="https://github.com/adoshi25/gemini_pupper/tree/cross">GitHub</a>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <img class="poster" src="assets/media/hero.jpg" alt="">
+  <video id="herov" autoplay muted loop playsinline poster="assets/media/hero.jpg" aria-label="Pupperster hovering in a sandstone courtyard at Stanford">
+    <source src="assets/media/hero.mp4" type="video/mp4">
+  </video>
+  <div class="inner">
+    <h1>A robot dog that flies.</h1>
+    <p>Pupperster is a Stanford Pupper v3.5 with a 10-inch quadcopter on its back. It walks up to an obstacle, takes off, flies over it, lands and walks on. You ask for all of it out loud, through Gemini.</p>
+    <div class="ctas">
+      <a class="btn solid" href="#build">Build one</a>
+      <a class="btn" href="#flights">Watch it fly</a>
+      <a class="btn" href="https://github.com/adoshi25/gemini_pupper/tree/cross">Code on GitHub</a>
+    </div>
+    <div class="stats">
+      <div><b>10&Prime;</b><span>props, 425 mm frame</span></div>
+      <div><b>6S</b><span>5200 mAh flight pack</span></div>
+      <div><b>1 m</b><span>hop and cross height</span></div>
+      <div><b>2.7&times;</b><span>thrust to weight (sim)</span></div>
+    </div>
+  </div>
+  <button class="vidctl" id="vidctl" aria-label="Pause background video"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
+</header>
+
+<main>
+<!-- 01 idea -->
+<section class="band" id="idea">
+  <div class="wrap">
+    <div class="head">
+      <div><p class="kicker">01 / The idea</p><h2>Legs for most of the trip. Props for the part legs can't do.</h2></div>
+      <p class="lede">A small legged robot can walk for a long time on one battery, but a fountain, a ditch or a flight of stairs stops it. A drone crosses anything but empties its pack in minutes. Pupperster walks almost everywhere and flies only across the gap.</p>
+    </div>
+    <div class="cards">
+      <div class="card"><div class="n">walk</div><h3>Walk to the obstacle</h3><p>Pupper's trained walking policy carries the whole drone. Gemini lines it up with <code>move</code> and <code>turn</code> until it faces the obstacle.</p></div>
+      <div class="card"><div class="n">hop / cross</div><h3>Fly over it at 1 m</h3><p>Pupper locks its legs in a flight pose. A supervisor on the Pi arms ArduPilot, climbs, flies straight ahead on GPS, settles and lands.</p></div>
+      <div class="card"><div class="n">walk</div><h3>Stand up and keep going</h3><p>Once the drone has landed and disarmed, Pupper stands up and walks on. It can't walk while the motors are armed: the robot server blocks it.</p></div>
+    </div>
+    <div class="route" role="img" aria-label="Diagram: Pupper walks to the fountain, flies over it at 1 metre, lands and walks on">
+      <svg id="routeSvg" viewBox="0 0 1200 260" preserveAspectRatio="xMidYMid meet"></svg>
+    </div>
+    <p class="mute" style="margin-top:12px;font-size:14.5px">The demo: walk to the Gates roundabout fountain, cross beside the jets over the rock bed at 1 m, land on the far side, walk away.</p>
+  </div>
+</section>
+
+<!-- 02 flights -->
+<section class="band dark" id="flights">
+  <div class="wrap">
+    <div class="head">
+      <div><p class="kicker">02 / See it fly</p><h2>Real flights, the simulation and the CAD.</h2></div>
+      <p class="lede">Every flight so far has had a safety pilot holding the transmitter, with a kill switch and an authority switch that hands control to Pupper only when they flip it.</p>
+    </div>
+    <div class="vgrid">
+      <figure>
+        <video src="assets/media/night_flight.mp4" poster="assets/media/night_flight.jpg" controls muted loop playsinline preload="none"></video>
+        <figcaption>Night flight on the lawn: take off, hover with the legs in their flight pose, land.</figcaption>
+      </figure>
+      <div class="stackv">
+        <figure>
+          <video src="assets/media/sim.mp4" poster="assets/media/sim.jpg" controls muted loop playsinline preload="none"></video>
+          <figcaption>MuJoCo: hover in gusts, landings and the full mission before anything flew.</figcaption>
+        </figure>
+        <figure>
+          <video src="assets/media/cad.mp4" poster="assets/media/cad.jpg" controls muted loop playsinline preload="none"></video>
+          <figcaption>The Onshape assembly: frame, saddle mount and carbon standoffs on Pupper.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 03 parts -->
+<section class="band dark" id="parts" style="padding-top:0">
+  <div class="wrap">
+    <div class="head">
+      <div><p class="kicker">03 / The hardware</p><h2>Every part, in 3D. Drag to turn it.</h2></div>
+      <p class="lede">Bought parts are simplified models drawn at the listing's real dimensions. Printed parts are the actual STL files we printed (download them from each part). Pupper is the course model.</p>
+    </div>
+    <div class="explorer">
+      <div class="plist" id="plist" role="toolbar" aria-label="Choose a part"></div>
+      <div>
+        <div class="viewer" id="pv"><div class="load" id="pvload">Loading 3D viewer…</div><div class="size" id="pvsize"></div><div class="hint">Drag to rotate · scroll or pinch to zoom</div></div>
+        <div class="detail" id="pdetail" aria-live="polite"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- BOM -->
+<section class="band" id="bom">
+  <div class="wrap">
+    <div class="head">
+      <div><p class="kicker">Bill of materials</p><h2>Everything we ordered, almost all from Amazon.</h2></div>
+      <p class="lede">Prices are what the listings showed when we ordered in October and November 2026. Check that each listing still matches the "must match" note; the CAD and simulation depend on it.</p>
+    </div>
+    <div class="scroll">
+      <table class="stack" id="bomt">
+        <thead><tr><th>Part</th><th>Must match</th><th class="num">Qty</th><th class="num">Price</th><th>Buy</th></tr></thead>
+        <tbody></tbody>
+        <tfoot><tr><td colspan="3">Total for parts with a listed price</td><td class="num" id="bomtotal"></td><td></td></tr></tfoot>
+      </table>
+    </div>
+    <p class="mute" style="font-size:14.5px;margin-top:14px">Not included: Pupper v3.5 itself (from the course), a 3D printer, soldering iron, shipping and tax.</p>
+  </div>
+</section>
+
+<!-- 04 CAD -->
+<section class="band dark" id="cad">
+  <div class="wrap">
+    <div class="head">
+      <div><p class="kicker">04 / Final CAD</p><h2>The whole robot, standing, ready to fly.</h2></div>
+      <p class="lede">This is the model we simulated: Pupper in its standing pose, the frame 145 mm above the hip axis, battery flat on the top plate, GPS on its mast, prop guards around 10-inch props.</p>
+    </div>
+    <div class="asm">
+      <div>
+        <div class="viewer" id="av"><div class="load" id="avload">Loading assembly…</div><div class="hint">Drag to rotate · scroll or pinch to zoom</div></div>
+        <div class="ctrls">
+          <label>Explode <input type="range" id="explode" min="0" max="160" value="0" aria-label="Exploded view distance"></label>
+          <label><input type="checkbox" id="spin" checked> Spin props</label>
+          <label><input type="checkbox" id="showGuards" checked> Prop guards</label>
+          <label><input type="checkbox" id="autorot"> Turntable</label>
+        </div>
+      </div>
+      <div>
+        <ul class="facts">
+          <li><span>Flying mass, worst case simulated</span><b>5.8 kg</b></li>
+          <li><span>Thrust to weight, full pack</span><b>2.67</b></li>
+          <li><span>Thrust to weight at 3.6 V/cell</span><b>2.12</b></li>
+          <li><span>Hover throttle at 25 V</span><b>49 %</b></li>
+          <li><span>Hover current (sim, in gusts)</span><b>55 A</b></li>
+          <li><span>Hover time to 20 % battery</span><b>4.1 min</b></li>
+          <li><span>Frame bottom above hip axis</span><b>145 mm</b></li>
+          <li><span>Clearance over Pupper's ears</span><b>20 mm</b></li>
+          <li><span>Tip-over angle standing, with kit</span><b>20.5°</b></li>
+        </ul>
+        <p class="mute" style="margin-top:16px;font-size:14.5px">Numbers from <code>prototype_v2</code>: MuJoCo with the motor's bench thrust table, at the 12.8 lb worst case. The printed saddle (rear plate, front brackets, adapter plate) is drawn as blocks here; turn the real parts in the viewer above.</p>
+        <figure style="margin-top:18px"><img src="assets/media/pupper_drone.jpg" alt="The real Pupperster on a lab table: red Pupper body, green legs, carbon frame above" loading="lazy"><figcaption>The real one on the bench.</figcaption></figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 05 build -->
+<section class="band" id="build">
+  <div class="wrap">
+    <div class="head">
+      <div><p class="kicker">05 / Build it yourself</p><h2>From a box of parts to a first hover.</h2></div>
+      <p class="lede">About two weekends of work once the parts arrive. You need a 3D printer (PETG), a soldering iron for the battery lead, and a laptop with Mission Planner or QGroundControl.</p>
+    </div>
+    <div class="steps">
+      <div class="step"><div><h3>Print the saddle mount</h3>
+        <p>PETG, 0.2 mm layers, 4 walls, 40 % gyroid. Files are in millimetres, already flat side down.</p>
+        <ul><li>Rear clamp plate, 102 × 24 × 20 mm, no supports. Print it first and check a 10 mm carbon tube slides into its 10.3 mm socket.</li>
+        <li>Front brackets L and R (v5), supports on.</li>
+        <li>Frame adapter plate (v5), 120 × 119 × 17 mm, no supports.</li>
+        <li>Prop guards ×4 are optional and need a bed of about 280 mm.</li></ul></div>
+        <figure><img src="assets/media/brackets.jpg" alt="Printed front brackets and rear plate" loading="lazy"></figure></div>
+
+      <div class="step"><div><h3>Cut and glue the carbon standoffs</h3>
+        <p>From the 10 × 8 mm tube cut <b>2 × 94.3 mm</b> (rear) and <b>2 × 77.9 mm</b> (front). Sand the ends and glue them into the printed sockets with the 5-minute gel epoxy.</p></div>
+        <figure><img src="assets/media/adapter_plate.jpg" alt="Green adapter plate on the carbon frame" loading="lazy"></figure></div>
+
+      <div class="step"><div><h3>Build the frame and motors</h3>
+        <ul><li>Assemble the Mark4 10-inch frame (425 mm motor to motor).</li>
+        <li>Motors on the 19 × 19 mm M3 holes, blue threadlocker on metal threads only (it cracks PETG).</li>
+        <li>Quad X layout. Props stay off until the first hover.</li></ul></div>
+        <figure><img src="assets/media/assembled_frame.jpg" alt="Assembled frame with motors" loading="lazy"></figure></div>
+
+      <div class="step"><div><h3>Stack the flight controller and ESC</h3>
+        <ul><li>Flycolor 55A 4-in-1 ESC at the bottom, Radiolink F405 on top, on the 30.5 mm standoffs.</li>
+        <li>Solder the 10 AWG XT90H pigtail to the ESC battery pads, then heat-shrink.</li>
+        <li>Before the props go on, test one motor on a kitchen scale with the servo tester as a throttle knob.</li></ul></div>
+        <figure><img src="assets/media/stack_wiring.jpg" alt="Flight controller stack with wiring" loading="lazy"></figure></div>
+
+      <div class="step"><div><h3>Wire it</h3>
+        <div class="scroll"><table class="stack"><thead><tr><th>From</th><th>To</th><th>Setting</th></tr></thead><tbody>
+          <tr><td>6S pack (XT90)</td><td>ESC battery pads</td><td>10 AWG</td></tr>
+          <tr><td>ESC harness</td><td>FC ESC port</td><td>motor signals, current sensor</td></tr>
+          <tr><td>FS-iA6B, SBUS</td><td>FC UART2 (RC)</td><td><code>SERIAL2_PROTOCOL 23</code>, <code>RC_PROTOCOLS 1</code></td></tr>
+          <tr><td>M10 GPS, TX/RX</td><td>FC UART5</td><td><code>SERIAL5_PROTOCOL 5</code></td></tr>
+          <tr><td>GPS compass, SCL/SDA</td><td>FC I2C</td><td>QMC5883L (the FC has no compass)</td></tr>
+          <tr><td>FC USB-C</td><td>Pupper's Raspberry Pi</td><td>MAVLink, and 5 V for the FC</td></tr>
+        </tbody></table></div>
+        <p class="note"><b>Gotcha we hit:</b> with the GPS plugged in, our board only armed with USB power connected. We power the FC from the Pi's USB in flight. A proper 5 V BEC to the FC fixes it for good.</p></div>
+        <figure><img src="assets/media/gps.jpg" alt="SEQURE M10 GPS module being wired" loading="lazy"></figure></div>
+
+      <div class="step"><div><h3>Flash ArduPilot and set it up</h3>
+        <p>ArduCopter 4.7.3 for the <code>RadiolinkF405</code> target. Calibrate accelerometers, compass and radio, set the transmitter's receiver failsafe to no pulses, then set these (our full file is <a href="https://github.com/adoshi25/gemini_pupper/blob/cross/flight_stack/flight/params/golden.parm"><code>golden.parm</code></a>):</p>
+        <div class="scroll"><table class="stack"><thead><tr><th>Switch / parameter</th><th>Value</th><th>What it does</th></tr></thead><tbody>
+          <tr><td>ch5, knob VrA</td><td><code>RC5_OPTION 153</code></td><td>arm / disarm</td></tr>
+          <tr><td>ch6, knob VrB</td><td><code>FLTMODE_CH 6</code></td><td>Stabilize · AltHold · Loiter</td></tr>
+          <tr><td>ch7, switch SwA</td><td><code>RC7_OPTION 31</code></td><td>motor kill</td></tr>
+          <tr><td>ch8, switch SwB</td><td><code>RC8_OPTION 46</code></td><td>give Pupper authority (RC override enable)</td></tr>
+          <tr><td>Motor cap</td><td><code>MOT_SPIN_MAX 0.9</code></td><td>keeps motors inside the ESC's current</td></tr>
+          <tr><td>Failsafes</td><td><code>FS_THR_ENABLE 3</code>, <code>FS_GCS_ENABLE 5</code></td><td>lost radio or lost Pi: land</td></tr>
+          <tr><td>Arming</td><td><code>BATT_ARM_VOLT 23.5</code></td><td>won't arm on a tired pack</td></tr>
+          <tr><td>Fence</td><td><code>FENCE_ALT_MAX 2</code></td><td>altitude ceiling</td></tr>
+        </tbody></table></div></div>
+        <figure><img src="assets/media/transmitter.jpg" alt="FlySky FS-i6X transmitter screen" loading="lazy"></figure></div>
+
+      <div class="step"><div><h3>Mount it on Pupper</h3>
+        <ul><li>The rear plate goes on Pupper's back clamp, the front brackets on its front cable clamps. Swap in 6 × M2.5 × 12 mm screws.</li>
+        <li>The four standoffs carry the adapter plate; the frame bolts to it with 4 × M3 on the 30.5 mm pattern.</li>
+        <li>Battery strapped flat on the top plate, GPS on its mast away from the power wires.</li></ul></div>
+        <figure><img src="assets/media/mounting.jpg" alt="Mount being fitted to Pupper" loading="lazy"></figure></div>
+
+      <div class="step"><div><h3>Fly it, in this order</h3>
+        <ul><li>Props off: radio off → LAND, Pi unplugged → LAND, kill switch stops the motors.</li>
+        <li>Tethered hover in AltHold, safety pilot only.</li>
+        <li>Loiter with GPS: 3D fix, 8+ satellites, HDOP 2 or better.</li>
+        <li>Only then a Gemini hop, with the test card in <code>flight_stack/docs/</code>, and nobody within 10 m.</li></ul>
+        <p class="note"><b>Before you fly:</b> 10-inch props on a 6S pack can cause serious injury. Always fly with a safety pilot on the transmitter, a kill switch, a clear area and permission to fly there.</p></div>
+        <figure><img src="assets/media/props_on.jpg" alt="Drone with props on, ready for the first hover" loading="lazy"></figure></div>
+    </div>
+  </div>
+</section>
+
+<!-- 06 gemini -->
+<section class="band alt" id="gemini">
+  <div class="wrap">
+    <div class="head">
+      <div><p class="kicker">06 / Talk to it</p><h2>Gemini Pupper, now with a flight stack.</h2></div>
+      <p class="lede">Gemini Live hears you and calls tools. The tools are Python on the robot, and they are the only way Gemini can move it. We added five flight tools and a supervisor that turns "fly over the fountain" into a bounded, pilot-approved flight.</p>
+    </div>
+    <div class="flow" aria-label="How a voice request reaches the flight controller">
+      <div class="node"><b>You</b><small>"Pupper, fly over the fountain."</small></div><div class="arrow" aria-hidden="true">→</div>
+      <div class="node"><b>Gemini Live</b><small>web app in the browser; picks a tool</small></div><div class="arrow" aria-hidden="true">→</div>
+      <div class="node"><b>Robot server</b><small><code>lab/part7_flight.py</code> checks the request, puts Pupper in its flight pose</small></div><div class="arrow" aria-hidden="true">→</div>
+      <div class="node"><b>Flight supervisor</b><small><code>flight_stack/</code>: limits, checks, state machine</small></div><div class="arrow" aria-hidden="true">→</div>
+      <div class="node pilot"><b>ArduPilot</b><small>MAVLink over USB. The safety pilot's switch decides whether Pupper may fly.</small></div>
+    </div>
+    <div class="two">
+      <div>
+        <h3>What a cross sounds like</h3>
+        <div class="chat" style="margin-top:14px">
+          <div class="msg you">Pupper, walk to the fountain and fly over it.</div>
+          <div class="msg tool">move(…) · turn(…) · flight_pose()</div>
+          <div class="msg bot">I'm facing the fountain. Asking the safety pilot to fly me 9 metres over it at 1 metre.</div>
+          <div class="msg tool">cross(distance_m=9, height="1.0") → accepted: waiting for the safety pilot</div>
+          <div class="msg tool">flight_status() → LANDED, disarmed</div>
+          <div class="msg bot">Made it across and landed. Standing up so I can walk again.</div>
+          <div class="msg tool">stand_up()</div>
+        </div>
+        <p class="mute" style="font-size:14px;margin-top:10px">Illustrative transcript. Tool names and replies are the real ones.</p>
+      </div>
+      <div>
+        <h3>The flight tools</h3>
+        <div class="scroll"><table class="stack" style="margin-top:8px"><thead><tr><th>Tool</th><th>What it does</th></tr></thead><tbody>
+          <tr><td><code>hop</code></td><td>hover in place at 0.5 or 1.0 m for up to 5 s, then land</td></tr>
+          <tr><td><code>cross</code></td><td>climb to 1 m, fly 2–12 m straight ahead on GPS, land on the far side</td></tr>
+          <tr><td><code>land</code></td><td>land now; always safe, even twice</td></tr>
+          <tr><td><code>flight_status</code></td><td>armed, mode, altitude, battery, and which checks would stop a flight</td></tr>
+          <tr><td><code>flight_pose</code></td><td>Pupper holds its legs still for flight</td></tr>
+        </tbody></table></div>
+        <h3 style="margin-top:26px">The supervisor's states</h3>
+        <div class="states" aria-label="Supervisor states in order"><span>READY</span><i>→</i><span>WAIT_AUTHORITY</span><i>→</i><span>ARMING</span><i>→</i><span>CLIMB</span><i>→</i><span>CRUISE</span><i>→</i><span>HOLD</span><i>→</i><span>LANDING</span><i>→</i><span>LANDED</span></div>
+        <p class="mute" style="font-size:15px">It lands on stale telemetry, EKF or barometer trouble, tilt, battery, drifting off the line by more than 2 m, a lost radio, or Pupper's own report. If the pilot flips authority off it goes PASSIVE and sends nothing more.</p>
+      </div>
+    </div>
+
+    <h3 style="margin-top:46px" id="install">Install on your Pupper</h3>
+    <p class="mute">On the Pupper's Raspberry Pi. Gemini Pupper needs a Gemini API key from Google AI Studio; it is saved in <code>~/.config/gemini-pupper/api_key</code>, never in the repo.</p>
+    <div class="two">
+      <div>
+        <p style="margin:12px 0 0;font-weight:600">1. Get the code and set up Gemini Pupper</p>
+        <div class="codebox"><pre><code>git clone -b cross https://github.com/adoshi25/gemini_pupper.git ~/gemini_pupper
+cd ~/gemini_pupper
+robot/setup.sh          <span class="c"># Node, web app, asks for your API key</span>
+python3 lab/test.py     <span class="c"># tests with a fake robot, nothing moves</span></code></pre></div>
+        <p style="margin:0;font-weight:600">2. Set up the flight stack</p>
+        <div class="codebox"><pre><code>cd ~/gemini_pupper/flight_stack
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest -q flight/tests
+.venv/bin/python demo.py   <span class="c"># a whole hop against a fake drone</span></code></pre></div>
+      </div>
+      <div>
+        <p style="margin:12px 0 0;font-weight:600">3. Fly, during a supervised flight test only</p>
+        <div class="codebox"><pre><code><span class="c"># terminal 1, on the Pi: the flight service</span>
+cd ~/gemini_pupper/flight_stack
+.venv/bin/python -m flight.service \
+  --serial /dev/serial/by-id/usb-ArduPilot_* \
+  --supervised-flight-test --cross
+
+<span class="c"># terminal 2, on the Pi: robot server + app</span>
+cd ~/gemini_pupper &amp;&amp; robot/start.sh
+
+<span class="c"># on your laptop</span>
+ssh -N -L 8000:localhost:8000 pi@pupper&lt;N&gt;.local
+<span class="c"># open http://localhost:8000 → Settings → key → WAKE PUPPER</span></code></pre></div>
+        <p class="mute" style="font-size:15px">No drone yet? <code>flight.service --fake</code> plus <code>python3 lab/chat.py</code> lets you talk to the whole chain in text, with nothing moving. <code>robot/stop.sh</code> relaxes the motors and stops everything.</p>
+      </div>
+    </div>
+    <p class="mute" style="font-size:15px">Gemini Pupper was created by <a href="https://scholar.google.com/citations?user=460NWeQAAAAJ&amp;hl=en">Peng Xu</a> (Google DeepMind), original repo <a href="https://github.com/sippeyxp/gemini-pupper">sippeyxp/gemini-pupper</a>. The CS 123 lab version adds Python tools, trick policies and safety checks; this fork adds flight.</p>
+  </div>
+</section>
+
+<!-- 07 testing -->
+<section class="band" id="testing">
+  <div class="wrap two" style="align-items:center">
+    <div>
+      <p class="kicker">07 / Tested before it flew</p>
+      <h2>Simulated in MuJoCo, then in real ArduPilot code.</h2>
+      <p class="lede">The physics model sized the motors and battery and stress-tested landings, wind and delays. The flight stack runs against ArduCopter 4.7.3 in software-in-the-loop, and 493 automated tests check every abort path without hardware.</p>
+      <ul class="facts" style="margin-top:20px;max-width:440px">
+        <li><span>Flight stack tests</span><b>493</b></li>
+        <li><span>Gemini tool tests (fake robot)</span><b>166</b></li>
+        <li><span>Hover in gusts: worst tilt</span><b>5.8°</b></li>
+        <li><span>Hover in gusts: position error, RMS</span><b>12 cm</b></li>
+      </ul>
+    </div>
+    <figure><img src="assets/media/sim_summary.jpg" alt="Bar chart of worst tilt in each simulated landing and stress case; most stay under the 25 degree limit, steep slopes, 8 m/s wind landings and slow position estimates fail" loading="lazy"><figcaption>Worst tilt in every simulated case. Red failed a check: steep-slope landings, landing in 8 m/s wind, and a slow position estimate. That is why we land on flat ground in calm air.</figcaption></figure>
+  </div>
+</section>
+
+<!-- 08 next -->
+<section class="band alt future" id="next">
+  <div class="wrap">
+    <div class="head">
+      <div><p class="kicker">08 / What's next</p><h2>Where Pupperster goes from here.</h2></div>
+      <p class="lede">The cross is the first trick that needs both halves of the robot. These need them working together.</p>
+    </div>
+    <div class="cards">
+      <div class="card"><h3>Drop and catch</h3><p>Let go mid-air and land on its feet: a landing policy trained for the drop, so the legs absorb the impact instead of the frame.</p></div>
+      <div class="card"><h3>Moonwalk</h3><p>A trick policy trained in pupper-mjlab and played through Gemini like the other tricks, now carrying the drone's weight.</p></div>
+      <div class="card"><h3>One policy for walking and flying</h3><p>A single learned controller that uses legs and thrust together: hop up a step, steady itself in wind, push off the ground to take off.</p></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap cols">
+    <div>
+      <a class="logo" href="#top" style="color:var(--onc);font-size:19px">Pupperster</a>
+      <p style="margin-top:10px">A Stanford Pupper v3.5 that flies. Built for CS 123 at Stanford, autumn 2026.</p>
+      <p style="font-size:14px">Gemini Pupper by Peng Xu (Google DeepMind). Flight control by ArduPilot. Simulation in MuJoCo.</p>
+    </div>
+    <div>
+      <h4>Build it</h4>
+      <a href="#parts">Parts in 3D</a><a href="#bom">Bill of materials</a><a href="#cad">Final CAD</a><a href="#build">Assembly and wiring</a><a href="#install">Install</a>
+    </div>
+    <div>
+      <h4>Code</h4>
+      <a href="https://github.com/adoshi25/gemini_pupper/tree/cross">GitHub: adoshi25/gemini_pupper (cross)</a>
+      <a href="https://github.com/adoshi25/gemini_pupper/tree/cross/flight_stack">Flight stack</a>
+      <a href="https://github.com/adoshi25/gemini_pupper/tree/cross/docs/assets/models">STL files</a>
+      <a href="https://github.com/sippeyxp/gemini-pupper">Original Gemini Pupper</a>
+    </div>
+  </div>
+</footer>
+
+<script src="assets/vendor/three.min.js"></script>
+<script src="assets/vendor/OrbitControls.js"></script>
+<script>
+{
+/* ---------- data ---------- */
+const AMZ = id => 'https://www.amazon.com/dp/' + id;
+const PARTS = [
+ {g:'Bought', id:'frame', name:'10-inch carbon frame', brand:'3TVol Mark4 V2, 425 mm', qty:1, price:27.99, url:AMZ('B0GGMDRL9F'), photo:'assembled_frame', must:'425 mm motor to motor, 19×19 mm motor holes, 30.5 mm stack', why:'Full kit: four arms, plates, braces, standoffs, M3 screws and a battery strap. Its 30.5 mm stack pattern takes the flight controller stack and our adapter plate.'},
+ {g:'Bought', id:'motor', name:'Motors (4 + 1 spare)', brand:'Deeahdah PRO 3115 900KV', qty:5, price:34.99, url:AMZ('B0FF4MKLWS'), photo:'motor_test', must:'3115, 900 KV, 5 mm shaft, 19×19 mm M3 mount', why:'About 120 g each. The simulation is fitted to this motor\'s thrust table. Capped at 90 % in ArduPilot so the current stays inside the ESC.'},
+ {g:'Bought', id:'prop', name:'Props, 2 packs', brand:'HQProp MacroQuad 10×5×3', qty:2, price:null, url:AMZ('B0GKQR9G2L'), photo:'prop', must:'10-inch 3-blade, CW + CCW, 5 mm hole', why:'Glass-fibre reinforced. Two packs give a full spare set; you will break some.'},
+ {g:'Bought', id:'stack', name:'Flight controller + ESC stack', brand:'Radiolink F405 + Flycolor 55A 4-in-1', qty:1, price:null, url:AMZ('B0FL2L4BWL'), photo:'fc', must:'30.5 mm, 2–6S, ArduPilot target RadiolinkF405', why:'Runs ArduCopter with a current sensor and 5 UARTs: RC, GPS, ESC telemetry and one spare. No compass on board, so the GPS must carry one.'},
+ {g:'Bought', id:'gps', name:'GPS + compass', brand:'SEQURE M10-25Q', qty:1, price:24.59, url:AMZ('B0D7Q27CT1'), photo:'gps', must:'u-blox M10 with QMC5883L compass', why:'25 mm module. TX/RX to UART5, SCL/SDA to I2C. GPS is what lets Loiter hold position and the cross fly a straight line.'},
+ {g:'Bought', id:'rx', name:'Radio + receiver', brand:'FlySky FS-i6X + FS-iA6B', qty:1, price:59.99, url:AMZ('B0744DPPL8'), photo:'receiver', must:'Mode 2, SBUS out, 10 channels', why:'The safety pilot\'s transmitter: arm knob, mode knob, kill switch and the authority switch. Takes 4 AA batteries.'},
+ {g:'Bought', id:'battery', name:'Flight battery ×2', brand:'OVONIC 6S 5200 mAh 100C', qty:2, price:75.99, url:AMZ('B0D2Y26G4Q'), photo:'charger', must:'140 × 55 × 43 mm, 732 g, XT90', why:'The exact pack in the simulation and CAD. Laid flat on the top plate. About 4 minutes of hover to 20 %.'},
+ {g:'Bought', id:'charger', name:'LiPo charger', brand:'Haisito C150, 150 W', qty:1, price:48.44, url:AMZ('B0H6J7DZL2'), photo:'charger', must:'1–6S balance charging', why:'About an hour per 6S 5200 pack. Set 6S by hand if it shows "low cell volt" on AUTO.'},
+ {g:'Bought', id:'xt90', name:'XT90 charge leads (2)', brand:'LINSYRC XT90 to 4 mm banana', qty:1, price:8.99, url:AMZ('B09WMCCG28'), photo:'xt90', must:'XT90 male, 12 AWG', why:'Connects the battery\'s XT90 to the charger\'s banana sockets.'},
+ {g:'Bought', id:'pigtail', name:'Battery pigtails (4 pairs)', brand:'MOOKEERF XT90H, 10 AWG', qty:1, price:16.99, url:AMZ('B0F7XRBZWV'), photo:'xt90', must:'XT90H, 10 AWG', why:'The male lead is soldered to the ESC pads. Spares are handy for the one-motor test.'},
+ {g:'Bought', id:'tube', name:'Carbon tube (2)', brand:'10 × 8 × 500 mm, 3K twill', qty:1, price:21.95, url:AMZ('B0BWS25VCP'), photo:'mounting', must:'exactly 10 mm OD', why:'Cut into the four standoffs that lift the frame over Pupper\'s back. The second tube is a spare.'},
+ {g:'Bought', id:'petg', name:'PETG filament', brand:'ELEGOO PETG 1.75 mm, 1 kg', qty:1, price:11.69, url:AMZ('B0D41Y3WWZ'), photo:'adapter_holes', must:'1.75 mm PETG', why:'The mount and guards use about 400 g.'},
+ {g:'Bought', id:'screw', name:'M3 screw kit', brand:'Fgruh 720 pcs, 304 stainless', qty:1, price:9.99, url:AMZ('B0FG2BRXL3'), photo:'underside', must:'M3, 6–30 mm, nuts and washers', why:'Plain nuts, so use the spring washers and blue threadlocker against vibration.'},
+ {g:'Printed', id:'adapter', name:'Frame adapter plate v5', stl:'frame_adapter_plate_v5.stl', qty:1, photo:'adapter_plate', must:'4 × M3 on 30.5 mm to the frame', why:'Joins the four carbon standoffs to the bottom of the frame. About 82 g, no supports.'},
+ {g:'Printed', id:'bracketL', name:'Front bracket, left v5', stl:'front_bracket_L_v5.stl', qty:1, photo:'brackets', must:'2 holes per side, 3.4 mm', why:'Bolts to Pupper\'s front cable clamp and holds a front standoff. Supports on.'},
+ {g:'Printed', id:'bracketR', name:'Front bracket, right v5', stl:'front_bracket_R_v5.stl', qty:1, photo:'brackets', must:'mirror of the left', why:'Same as the left bracket, mirrored.'},
+ {g:'Printed', id:'rear', name:'Rear clamp plate', stl:'rear_clamp_plate.stl', qty:1, photo:'brackets', must:'4 × 3.0 mm holes on Pupper\'s back clamp', why:'Replaces Pupper\'s back clamp and holds the two rear standoffs. Print this first to check the tube fit.'},
+ {g:'Printed', id:'guard', name:'Prop guard', stl:'prop_guard.stl', qty:4, photo:'props_on', must:'10-inch props, ring 134–140 mm radius', why:'Optional for first tests. 276 mm across, so it needs a large printer bed.'},
+ {g:'Pupper', id:'pupper', name:'Pupper v3.5 (course model)', stl:['pupper_body.stl','pupper_legs.stl'], qty:1, photo:'pupper_drone', must:'standing pose', why:'The CS 123 robot dog: 12 motors, a Raspberry Pi and a camera. Shown in the standing pose from the simulation.'}
+];
+const EXTRAS = [
+ ['LiPo safe bag','Tenergy Li-Po Guard, 1× Large','pick the 8.5 × 6.5 × 5 in size',1,14.99,'B08SSNHZZR'],
+ ['Heat-shrink kit','Eventronic 2:1 assortment','big sizes cover 10 AWG joints',1,6.99,'B072PCQ2LW'],
+ ['5-minute epoxy','Permatex 10500, Gel, 1.2 oz','gel, not liquid',1,8.75,'B0D51GPVTH'],
+ ['Blue threadlocker','Permatex 24200, 6 ml','metal threads only',1,7.16,'B0002UEMZ2'],
+ ['AA batteries','Amazon Basics, 8-pack','4 for the transmitter',1,6.49,'B00O869KJE'],
+ ['Servo tester','DIYmall 3CH','throttle knob for the one-motor test',1,6.59,'B012LZKTDO']
+];
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = v => v == null ? 'see listing' : '$' + v.toFixed(2);
+
+/* ---------- nav ---------- */
+const nav = $('#nav');
+const onScroll = () => nav.classList.toggle('solid', scrollY > innerHeight * 0.6 || nav.classList.contains('open'));
+addEventListener('scroll', onScroll, {passive:true}); onScroll();
+$('#menu').addEventListener('click', () => { const o = nav.classList.toggle('open'); $('#menu').setAttribute('aria-expanded', o); onScroll(); });
+nav.querySelectorAll('.links a').forEach(a => a.addEventListener('click', () => { nav.classList.remove('open'); $('#menu').setAttribute('aria-expanded', false); onScroll(); }));
+const hv = $('#herov'), vb = $('#vidctl');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (reduce) { hv.pause(); hv.removeAttribute('autoplay'); }
+const setVb = () => { vb.setAttribute('aria-label', hv.paused ? 'Play background video' : 'Pause background video');
+  vb.innerHTML = hv.paused ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5l11 7-11 7z"/></svg>' : '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>'; };
+vb.addEventListener('click', () => { hv.paused ? hv.play().catch(()=>{}) : hv.pause(); setVb(); });
+hv.addEventListener('play', setVb); hv.addEventListener('pause', setVb); setVb();
+
+/* ---------- route diagram ---------- */
+{
+  const s = $('#routeSvg');
+  const dog = (x, y, flying) => `<g transform="translate(${x},${y})">
+    ${flying ? `<g fill="none" stroke="currentColor" stroke-width="3"><path d="M-46 -40h30M16 -40h30"/></g><rect x="-20" y="-44" width="40" height="8" rx="2" fill="#1b1d20"/><path d="M-6 -36v12M6 -36v12" stroke="#1b1d20" stroke-width="3"/>` : ''}
+    <rect x="-22" y="-24" width="44" height="18" rx="5" fill="#d1242f"/><circle cx="26" cy="-20" r="7" fill="#d1242f"/>
+    <path d="M-16 -6l-4 ${flying?14:18}M-6 -6l2 ${flying?14:18}M8 -6l-2 ${flying?14:18}M16 -6l4 ${flying?14:18}" stroke="#1f9a4b" stroke-width="4" stroke-linecap="round"/></g>`;
+  s.innerHTML = `<rect width="1200" height="260" fill="none"/>
+   <line x1="0" y1="212" x2="1200" y2="212" stroke="currentColor" stroke-opacity=".25" stroke-width="2"/>
+   <g transform="translate(600,212)"><ellipse cx="0" cy="0" rx="190" ry="18" fill="#8fb8d6" opacity=".5"/><rect x="-190" y="-16" width="380" height="16" rx="8" fill="#b9ad98"/>
+   ${[-120,-60,0,60,120].map(x=>`<path d="M${x} -16 q-8 -60 0 -110 q8 50 0 110" fill="#8fb8d6" opacity=".55"/>`).join('')}</g>
+   <path d="M150 196 L330 196 Q380 196 400 120 L800 120 Q820 196 870 196 L1050 196" fill="none" stroke="#d1242f" stroke-width="3" stroke-dasharray="8 8"/>
+   ${dog(150,212,false)}${dog(600,140,true)}${dog(1050,212,false)}
+   <g font-family="Archivo,sans-serif" font-size="20" font-weight="600" fill="currentColor">
+    <text x="150" y="250" text-anchor="middle">1 · walk up</text><text x="600" y="62" text-anchor="middle">2 · cross at 1 m</text><text x="1050" y="250" text-anchor="middle">3 · land, walk on</text>
+    <text x="600" y="250" text-anchor="middle" font-weight="400" opacity=".7">fountain</text></g>`;
+}
+
+/* ---------- BOM ---------- */
+{
+  const rows = PARTS.filter(p => p.g === 'Bought').map(p => [p.name + ' · ' + p.brand, p.must, p.qty, p.price, p.url])
+    .concat(EXTRAS.map(e => [e[0] + ' · ' + e[1], e[2], e[3], e[4], AMZ(e[5])]));
+  let tot = 0;
+  $('#bomt tbody').innerHTML = rows.map(r => { if (r[3] != null) tot += r[2] * r[3];
+    return `<tr><td>${esc(r[0])}</td><td class="mute">${esc(r[1])}</td><td class="num">${r[2]}</td><td class="num">${r[3]==null?'see listing':esc(money(r[2]*r[3]))}</td><td><a href="${esc(r[4])}">Amazon ↗</a></td></tr>`; }).join('');
+  $('#bomtotal').textContent = '≈ $' + Math.round(tot);
+}
+
+/* ---------- part list UI ---------- */
+const plist = $('#plist');
+let lastG = '';
+plist.innerHTML = PARTS.map(p => { const h = p.g !== lastG ? `<h4>${p.g === 'Bought' ? 'Bought (Amazon)' : p.g === 'Printed' ? 'Printed (STL)' : 'The dog'}</h4>` : ''; lastG = p.g;
+  return h + `<button type="button" data-id="${p.id}" aria-pressed="false">${esc(p.name)}<small>${p.qty > 1 ? '×' + p.qty : ''}</small></button>`; }).join('');
+function showDetail(p) {
+  const buy = p.url ? `<a class="btn solid" href="${esc(p.url)}">Buy on Amazon ↗</a>` : p.stl && typeof p.stl === 'string' ? `<a class="btn" href="https://github.com/adoshi25/gemini_pupper/raw/cross/docs/assets/models/${esc(p.stl)}">Download STL ↗</a>` : '';
+  $('#pdetail').innerHTML = `<div><h3>${esc(p.name)}</h3><div class="meta">${p.brand ? `<span>${esc(p.brand)}</span>` : ''}<span>qty ${p.qty}</span>${p.g === 'Bought' ? `<span>${esc(money(p.price))}${p.price!=null&&p.qty>1?' each':''}</span>` : ''}</div>
+    <p><b style="color:#fff">Must match:</b> ${esc(p.must)}</p><p>${esc(p.why)}</p>${buy}</div>
+    <img src="assets/media/${esc(p.photo)}.jpg" alt="Our ${esc(p.name)}" loading="lazy">`;
+}
+
+/* ---------- 3D ---------- */
+if (!window.THREE) {
+  $('#pvload').textContent = 'The 3D viewer could not load (no WebGL or the library was blocked).';
+  $('#avload').textContent = 'The 3D viewer could not load.';
+  showDetail(PARTS[0]);
+} else {
+  const T = THREE;
+  const M = (c, o = {}) => new T.MeshStandardMaterial(Object.assign({color:c, metalness:.25, roughness:.55}, o));
+  const MAT = {carbon:M(0x1d1f22,{roughness:.4}), metal:M(0x9aa0a8,{metalness:.8,roughness:.3}), red:M(0xd1242f), green:M(0x1f9a4b),
+    petg:M(0x22b357,{roughness:.5}), pcb:M(0x15161a,{roughness:.6}), gold:M(0xd4a640,{metalness:.7,roughness:.35}), orange:M(0xf2a23a),
+    blue:M(0x2357c9), black:M(0x0f1012), yellow:M(0xe8b52a), silver:M(0xc9ccd1,{metalness:.9,roughness:.25}), prop:M(0x2a2c30,{roughness:.45}),
+    white:M(0xe8e6e1), bat:M(0x1a1c20), label:M(0x2f6fd1)};
+  const box = (w,d,h,m,x=0,y=0,z=0) => { const o = new T.Mesh(new T.BoxGeometry(w,d,h), m); o.position.set(x,y,z); return o; };
+  const cyl = (r,h,m,x=0,y=0,z=0,seg=40,r2) => { const o = new T.Mesh(new T.CylinderGeometry(r2??r,r,h,seg), m); o.rotation.x = Math.PI/2; o.position.set(x,y,z); return o; };
+  const rod = (a,b,r,m) => { const A = new T.Vector3(...a), B = new T.Vector3(...b); const o = new T.Mesh(new T.CylinderGeometry(r,r,A.distanceTo(B),12), m);
+    o.position.copy(A).add(B).multiplyScalar(.5); o.quaternion.setFromUnitVectors(new T.Vector3(0,1,0), B.clone().sub(A).normalize()); return o; };
+  function propBlades(d, n = 3, mat = MAT.prop) {
+    const g = new T.Group(), R = d/2;
+    const sh = new T.Shape(); sh.moveTo(6,-5); sh.bezierCurveTo(R*.35,-16, R*.8,-12, R,-4); sh.lineTo(R,3); sh.bezierCurveTo(R*.7,10, R*.3,12, 6,6); sh.closePath();
+    const geo = new T.ExtrudeGeometry(sh, {depth:2.2, bevelEnabled:false});
+    for (let i = 0; i < n; i++) { const b = new T.Mesh(geo, mat); b.rotation.z = i * 2*Math.PI/n; b.rotation.x = .08; g.add(b); }
+    g.add(cyl(8,9,MAT.red,0,0,1));
+    return g;
+  }
+  const BUILD = {
+    frame(){ const g = new T.Group(); const L = 425/2;
+      for (const a of [45,135,225,315]) { const r = a*Math.PI/180;
+        const arm = box(L-10, 24, 5, MAT.carbon); arm.position.set(Math.cos(r)*(L-10)/2, Math.sin(r)*(L-10)/2, 0); arm.rotation.z = r; g.add(arm);
+        const pad = cyl(17,5,MAT.carbon,Math.cos(r)*L,Math.sin(r)*L,0); g.add(pad); }
+      g.add(box(150,58,2.5,MAT.carbon,0,0,-4), box(150,58,2.5,MAT.carbon,0,0,30));
+      for (const x of [-60,60]) for (const y of [-22,22]) g.add(cyl(2.5,32,MAT.metal,x,y,13));
+      return g; },
+    motor(){ const g = new T.Group();
+      g.add(cyl(18.5,6,MAT.black,0,0,3), cyl(18.5,20,MAT.red,0,0,16), cyl(16,4,MAT.black,0,0,28), cyl(2.5,14,MAT.silver,0,0,36));
+      for (let i=0;i<4;i++){ const a=i*Math.PI/2+Math.PI/4; g.add(cyl(1.6,1,MAT.metal,Math.cos(a)*13.4,Math.sin(a)*13.4,-0.2)); }
+      [MAT.black,MAT.red,MAT.yellow].forEach((m,i) => g.add(rod([-4+i*4,-17,3],[-4+i*4,-60,3],1,m)));
+      return g; },
+    prop(){ return propBlades(254); },
+    stack(){ const g = new T.Group();
+      g.add(box(45,40,6,MAT.pcb,0,0,0), box(36,36,4,MAT.pcb,0,0,14));
+      for (const [x,y] of [[-15.25,-15.25],[15.25,-15.25],[-15.25,15.25],[15.25,15.25]]) g.add(cyl(3,16,MAT.red,x,y,7));
+      g.add(box(10,10,3,MAT.silver,0,0,17.5), box(8,6,4,MAT.silver,0,-16,17), box(12,8,3,MAT.gold,-12,8,4), box(12,8,3,MAT.gold,12,8,4), cyl(5,10,MAT.black,0,-24,3));
+      return g; },
+    gps(){ const g = new T.Group(); g.add(box(25,25,8,MAT.blue,0,0,4), box(18,18,2,MAT.silver,0,0,9), box(12,5,2,MAT.white,0,-14,3)); return g; },
+    rx(){ const g = new T.Group(); g.add(box(47,26,15,MAT.black,0,0,7.5), box(30,3,10,MAT.white,0,-13.6,9), rod([-20,8,15],[-20,8,75],.8,MAT.black), rod([-23,-8,10],[-80,-8,10],.8,MAT.black)); return g; },
+    battery(){ const g = new T.Group(); g.add(box(140,55,43,MAT.bat,0,0,21.5), box(80,55.6,30,MAT.label,8,0,24), rod([-70,-5,30],[-110,-5,30],3,MAT.red), rod([-70,5,30],[-110,5,30],3,MAT.black), box(21,10.5,26,MAT.yellow,-123,0,30)); return g; },
+    charger(){ const g = new T.Group(); g.add(box(150,110,45,MAT.black,0,0,22.5), box(110,40,2,M(0x2a6fd8,{emissive:0x0d3b8a}),0,18,45.5));
+      for (let i=0;i<4;i++) g.add(box(18,16,4,MAT.carbon,-40+i*27,-28,46)); g.add(box(150,8,4,MAT.yellow,0,-51,46)); return g; },
+    xt90(){ const g = new T.Group(); g.add(box(21,10.5,26,MAT.yellow,0,0,13), box(19,9,6,MAT.yellow,0,0,29), rod([-4,0,32],[-4,0,110],3,MAT.red), rod([4,0,32],[4,0,110],3,MAT.black)); return g; },
+    pigtail(){ return BUILD.xt90(); },
+    tube(){ const g = new T.Group(); const s = new T.Shape(); s.absarc(0,0,5,0,Math.PI*2); const h = new T.Path(); h.absarc(0,0,4,0,Math.PI*2,true); s.holes.push(h);
+      const m = new T.Mesh(new T.ExtrudeGeometry(s,{depth:500,bevelEnabled:false,curveSegments:32}), MAT.carbon); m.rotation.y = Math.PI/2; m.position.x=-250; g.add(m); return g; },
+    petg(){ const g = new T.Group(); g.add(cyl(100,6,MAT.black,0,0,-31), cyl(100,6,MAT.black,0,0,31), cyl(85,56,MAT.petg,0,0,0), cyl(27,70,MAT.white,0,0,0)); return g; },
+    screw(){ const g = new T.Group(); g.add(cyl(2.75,3,MAT.silver,0,0,10), cyl(1.5,10,MAT.silver,0,0,3)); const n = new T.Mesh(new T.CylinderGeometry(3.2,3.2,2.4,6), MAT.silver); n.rotation.x=Math.PI/2; n.position.z=-4; g.add(n); return g; }
+  };
+
+  function makeView(el, {fov=35} = {}) {
+    const r = new T.WebGLRenderer({antialias:true, alpha:true}); r.setPixelRatio(Math.min(devicePixelRatio, 2));
+    el.appendChild(r.domElement);
+    const scene = new T.Scene(), cam = new T.PerspectiveCamera(fov, 1, 1, 20000); cam.up.set(0,0,1);
+    scene.add(new T.HemisphereLight(0xffffff, 0x30343a, .75));
+    const d1 = new T.DirectionalLight(0xffffff, .9); d1.position.set(400,-600,900); scene.add(d1);
+    const d2 = new T.DirectionalLight(0xbcd2ff, .45); d2.position.set(-700,500,300); scene.add(d2);
+    const ctl = new T.OrbitControls(cam, r.domElement); ctl.enableDamping = true; ctl.dampingFactor = .08;
+    let last = null;
+    const size = () => { const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; r.setSize(w, h, false); cam.aspect = w/h; cam.updateProjectionMatrix();
+      if (last) fit(last[0], last[1], cam.position.clone().sub(ctl.target)); };
+    const ro = new ResizeObserver(size); ro.observe(el);
+    const fit = (obj, k = 1.25, dir = new T.Vector3(1,-1.25,.8)) => { last = [obj, k]; const b = new T.Box3().setFromObject(obj), c = b.getCenter(new T.Vector3()), s = b.getSize(new T.Vector3());
+      const vf = cam.fov*Math.PI/180, hf = 2*Math.atan(Math.tan(vf/2)*cam.aspect), R = s.length()/2 * k, dist = R / Math.sin(Math.min(vf, hf)/2);
+      cam.position.copy(c).add(dir.normalize().multiplyScalar(dist)); cam.near = dist/100; cam.far = dist*20; cam.updateProjectionMatrix(); ctl.target.copy(c); ctl.update(); return s; };
+    size();
+    let vis = true; new IntersectionObserver(e => { vis = e[0].isIntersecting; }).observe(el);
+    const view = {r, scene, cam, ctl, fit, tick:null};
+    const loop = t => { requestAnimationFrame(loop); if (!vis) return; view.tick && view.tick(t); ctl.update(); r.render(scene, cam); };
+    requestAnimationFrame(loop);
+    return view;
+  }
+  const stlCache = {};
+  // meshes ship as quantized JSON (assets/models/*.mesh.json); the original STLs are in the repo
+  const loadSTL = f => stlCache[f] || (stlCache[f] = fetch('assets/models/' + f.replace(/\.stl$/, '.mesh.json')).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
+    const n = d.p.length, pos = new Float32Array(n);
+    for (let i = 0; i < n; i += 3) { pos[i] = d.o[0] + d.p[i]*d.q; pos[i+1] = d.o[1] + d.p[i+1]*d.q; pos[i+2] = d.o[2] + d.p[i+2]*d.q; }
+    let g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setIndex(d.i);
+    g = g.toNonIndexed(); g.computeVertexNormals(); return g; }));
+
+  /* parts viewer */
+  const pv = makeView($('#pv'));
+  let holder = new T.Group(); pv.scene.add(holder); let req = 0;
+  async function select(id) {
+    const p = PARTS.find(x => x.id === id); const my = ++req;
+    plist.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === id));
+    showDetail(p);
+    const ld = $('#pvload'); ld.textContent = 'Loading…'; ld.style.display = '';
+    let obj;
+    try {
+      if (p.stl) { const files = [].concat(p.stl); const geos = await Promise.all(files.map(loadSTL)); if (my !== req) return;
+        obj = new T.Group(); geos.forEach((g, i) => obj.add(new T.Mesh(g, p.id === 'pupper' ? (i ? MAT.green : MAT.red) : MAT.petg)));
+        const b = new T.Box3().setFromObject(obj), c = b.getCenter(new T.Vector3()); obj.children.forEach(m => m.position.sub(c)); }
+      else obj = BUILD[p.id]();
+    } catch (e) { ld.textContent = 'Could not load this model.'; return; }
+    pv.scene.remove(holder); holder = new T.Group(); holder.add(obj); pv.scene.add(holder);
+    const s = pv.fit(holder, p.id === 'tube' ? 0.75 : 1.2);
+    $('#pvsize').textContent = `${Math.round(s.x)} × ${Math.round(s.y)} × ${Math.round(s.z)} mm`;
+    ld.style.display = 'none';
+  }
+  pv.tick = () => { if (!pv.ctl.dragging) holder.rotation.z += 0.0035; };
+  pv.ctl.addEventListener('start', () => pv.ctl.dragging = true);
+  plist.addEventListener('click', e => { const b = e.target.closest('button'); if (b) select(b.dataset.id); });
+  plist.addEventListener('keydown', e => { if (!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight'].includes(e.key)) return; const bs = [...plist.querySelectorAll('button')];
+    let i = bs.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); i = (i + (e.key==='ArrowDown'||e.key==='ArrowRight' ? 1 : bs.length-1)) % bs.length; bs[i].focus(); select(bs[i].dataset.id); });
+  select('frame');
+
+  /* assembly viewer */
+  const av = makeView($('#av'), {fov:30});
+  const asm = new T.Group(), kit = new T.Group(), props = [], guards = [];
+  av.scene.add(asm); asm.add(kit);
+  const ground = new T.Mesh(new T.CircleGeometry(520, 64), new T.MeshStandardMaterial({color:0x1b1e22, roughness:1})); ground.position.z = 0; av.scene.add(ground);
+  const grid = new T.PolarGridHelper(520, 8, 6, 64, 0x3a3f46, 0x30353b); grid.rotation.x = Math.PI/2; grid.position.z = .5; av.scene.add(grid);
+  const quat = q => new T.Quaternion(q[1], q[2], q[3], q[0]);
+  const col = a => new T.Color(a[0], a[1], a[2]);
+  Promise.all([loadSTL('pupper_body.stl'), loadSTL('pupper_legs.stl'), fetch('assets/models/flight_kit.json').then(r => r.json())]).then(([body, legs, prims]) => {
+    const zmin = 19 - 20;   // feet spheres (r 20 mm) touch the ground
+    asm.add(new T.Mesh(body, MAT.red), new T.Mesh(legs, MAT.green));
+    for (const p of prims) {
+      let m; const name = p.name || '';
+      const c = col(p.rgba);
+      let mat = name.startsWith('prop') ? new T.MeshStandardMaterial({color:0x8fb8e6, transparent:true, opacity:.22, side:T.DoubleSide, depthWrite:false})
+        : name === 'battery' ? MAT.bat : name.startsWith('frame') || name.startsWith('arm') ? MAT.carbon
+        : name === 'flight_stack' ? MAT.pcb : name === 'gps' ? MAT.blue : name.startsWith('motor') ? MAT.red
+        : p.type === 'capsule' ? MAT.orange : name.startsWith('mount') ? MAT.petg : new T.MeshStandardMaterial({color:c, metalness:.3, roughness:.5});
+      if (p.a) { const a = new T.Vector3(...p.a), b = new T.Vector3(...p.b), L = a.distanceTo(b);
+        m = new T.Mesh(new T.CylinderGeometry(p.r, p.r, L + (p.type === 'capsule' ? 2*p.r : 0), 12), mat);
+        m.position.copy(a).add(b).multiplyScalar(.5); m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0), b.clone().sub(a).normalize());
+        if (p.type === 'capsule') guards.push(m);
+        if (Math.abs(p.r - 5) < .01) m.material = MAT.carbon; }
+      else if (p.type === 'box') m = new T.Mesh(new T.BoxGeometry(p.size[0]*2, p.size[1]*2, p.size[2]*2), mat);
+      else if (p.type === 'cylinder') { m = new T.Mesh(new T.CylinderGeometry(p.size[0], p.size[0], p.size[1]*2, 48), mat); m.rotation.x = Math.PI/2; }
+      if (!m) continue;
+      if (!p.a) { m.position.set(...p.pos); const q = quat(p.quat); if (p.type === 'cylinder') m.quaternion.copy(q).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0), Math.PI/2)); else m.quaternion.copy(q); }
+      if (name.startsWith('prop')) { const pb = propBlades(254, 3, MAT.prop); pb.position.copy(m.position); pb.position.z -= 1; props.push(pb); kit.add(pb); }
+      (name.startsWith('mount') || (p.a && Math.abs(p.r - 5) < .01) ? asm : kit).add(m);
+    }
+    asm.position.z = -zmin;
+    av.fit(asm, 1.05, new T.Vector3(1.1,-1.3,.75));
+    $('#avload').style.display = 'none';
+  }).catch(() => { $('#avload').textContent = 'Could not load the assembly.'; });
+  const ex = $('#explode'), sp = $('#spin'), sg = $('#showGuards'), ar = $('#autorot');
+  ex.addEventListener('input', () => { kit.position.z = +ex.value; });
+  sg.addEventListener('change', () => guards.forEach(g => g.visible = sg.checked));
+  if (reduce) sp.checked = false;
+  av.tick = () => { if (sp.checked) props.forEach((p, i) => p.rotation.z += (i % 3 === 0 ? .35 : -.35)); if (ar.checked) asm.rotation.z += .004; };
+}
+}
+</script>
+</body>
+</html>
