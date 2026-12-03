@@ -1,4 +1,4 @@
-/* Pupperster 3D: the two design models and the hardware viewer.
+/* Pupster 3D: the two design models and the hardware viewer.
    Units are millimetres, Y up. Mesh files are Z up and get turned upright when placed. */
 (function(){
 'use strict';
@@ -118,11 +118,11 @@ const PUPPER='meshes/pupper_v3_col.json';
 
 async function buildPupper(){return upright(PUPPER,pupperMat(),1000);}
 
-/* Pupper with the flight kit, placed from the Pupperster Onshape assembly (Z up, mm).
+/* Pupper with the flight kit, placed from the Pupster Onshape assembly (Z up, mm).
    The CAD frame is the URDF frame raised 180.3 mm; printed parts are the current print set
    (front brackets v15, adapter plate v7b, rear clamp v8, tube rings), mapped from their print orientation. */
 function placed(geo,mat,m){const o=new THREE.Mesh(geo,mat);o.matrixAutoUpdate=false;o.matrix.set(...m,0,0,0,1);return o;}
-async function buildPupperster(){
+async function buildPupster(){
   const z=new THREE.Group();
   const [pg,clamp,brR,brL,plate,ring]=await Promise.all([loadGeo(PUPPER),loadGeo('meshes/rear_clamp_plate_v8.json'),loadGeo('meshes/front_bracket_R_v15.json'),loadGeo('meshes/front_bracket_L_v15.json'),loadGeo('meshes/frame_adapter_plate_v7b.json'),loadGeo('meshes/tube_ring.json')]);
   const pup=new THREE.Mesh(pg,pupperMat());pup.scale.setScalar(1000);pup.position.z=180.3;z.add(pup);
@@ -204,7 +204,7 @@ function failed(el,e){const h=el.querySelector('.hint');if(h)h.textContent='Mode
 /* ---------- design section ---------- */
 const cadA=document.getElementById('cadA'),cadB=document.getElementById('cadB');
 if(cadA)whenNear(cadA,()=>{const s=makeStage(cadA,{dir:new THREE.Vector3(1.2,.5,1)});if(s)buildPupper().then(o=>s.show(wrap(o))).catch(e=>failed(cadA,e));});
-if(cadB)whenNear(cadB,()=>{const s=makeStage(cadB,{dir:new THREE.Vector3(1.2,.75,1)});if(s)buildPupperster().then(o=>s.show(wrap(o))).catch(e=>failed(cadB,e));});
+if(cadB)whenNear(cadB,()=>{const s=makeStage(cadB,{dir:new THREE.Vector3(1.2,.75,1)});if(s)buildPupster().then(o=>s.show(wrap(o))).catch(e=>failed(cadB,e));});
 
 return {upright,MAT,builders,wrap,makeStage,failed,studio,frameCam,buildPupper,whenNear};
 })();
