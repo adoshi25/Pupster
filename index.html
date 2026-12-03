@@ -218,13 +218,15 @@ footer p{max-width:380px}
   .steps .links{grid-column:auto}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.panel,.panel video,.app img,.js .rv,.btn{transition:none}.js .rv{opacity:1;transform:none}}
+.team{margin-top:22px;font-size:clamp(19px,1.6vw,24px);color:var(--ink,#111)}.team span{display:inline-block;margin-right:14px;font-size:.72em;letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+.thanks{margin-top:6px;font-size:clamp(16px,1.25vw,19px);color:var(--mute)}
 </style>
 </head>
 <body>
 <script>document.documentElement.classList.add('js')</script>
 <nav id="nav" aria-label="Sections">
   <div class="wrap">
-    <div class="links"><a href="#film" id="toFilm">Demo video</a><a href="#cad">Design</a><a href="#parts">Hardware</a><a href="#build">Build</a><a href="#gemini">Gemini Pupper</a><a href="https://github.com/adoshi25/gemini_pupper/tree/flying-pupper-final">GitHub ↗</a></div>
+    <div class="links"><a href="#film" id="toFilm">Demo video</a><a href="#cad">Design</a><a href="#parts">Hardware</a><a href="#build">Build</a><a href="#gemini">Gemini Pupper</a><a href="https://github.com/adoshi25/Pupperster/tree/flying-pupper-final">GitHub ↗</a></div>
   </div>
 </nav>
 
@@ -244,6 +246,8 @@ footer p{max-width:380px}
   <div class="wrap">
     <div class="head rv"><div><span class="num">01</span><h2>Demo <em>video</em></h2></div></div>
     <div class="media rv"><video controls playsinline preload="metadata" poster="media/film_poster.jpg" src="media/film.mp4"></video></div>
+    <p class="team rv"><span>Team</span>Aaryan Doshi, Arun Tamura, Ryan Mago, Harrison Lee</p>
+    <p class="thanks rv">Special thanks to TAs Ankush, JC, and the CS123 course staff!</p>
   </div>
 </section>
 
@@ -264,7 +268,7 @@ footer p{max-width:380px}
 <section id="parts">
   <div class="wrap">
     <div class="head rv"><div><span class="num">03</span><h2><em>Hardware</em></h2></div>
-      <p>Everything on the robot. Pick a part to turn it in 3D. <span style="color:var(--green)">Real</span> parts are the actual model files; the rest are modelled to the sizes on their listings.</p></div>
+</div>
     <div class="hw rv">
       <div class="hwleft">
         <div class="stage3d" id="hwView" aria-label="3D model of the selected part, drag to rotate"><span class="tag" id="hwIdx">01 / 15</span><span class="hint" id="hwHint">Drag to turn</span></div>
@@ -304,9 +308,9 @@ footer p{max-width:380px}
         <li>Cut the carbon tube: front legs 2 &times; 77.9 mm, rear legs 2 &times; 94.3 mm. Put tube rings on both ends of the front tubes.</li>
         <li>Rear clamp: 4 &times; M2.5&times;8 (reuse the back clamps' screws). Front brackets: 2 &times; M2.5&times;14 each, through Pupper's own cable clamp. Adapter plate: M3 arm screws 5 mm longer than stock, with washers.</li>
         <li>Sand and clean every glued surface, use slow-cure epoxy, assemble with the drone level and let it cure 24 hours. Keep a safety cord from the frame to Pupper's handle for the first flights.</li></ul><div class="pics"><figure><span class="ph"><img src="media/parts/tubes.png" alt="Carbon tubes" loading="lazy"></span><figcaption>Carbon tubes</figcaption></figure><figure><span class="ph"><img src="media/parts/epoxy.png" alt="5-minute epoxy" loading="lazy"></span><figcaption>5-minute epoxy</figcaption></figure></div></div>
-        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/40c10b755e8b6cf6f9c9cd13">Parts in Onshape ↗</a><a class="chip" href="https://us.store.bambulab.com/products/pla-basic-filament">Bambu PLA Basic ↗</a><a class="chip" href="https://www.amazon.com/dp/B0BWS25VCP">Carbon tubes ↗</a><a class="chip" href="https://www.amazon.com/dp/B0D51GPVTH">5-min epoxy ↗</a></div></li>
+        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/40c10b755e8b6cf6f9c9cd13">Parts in Onshape ↗</a><a class="chip" href="https://www.amazon.com/dp/B0DNDQ4JFD">Bambu PLA Basic ↗</a><a class="chip" href="https://www.amazon.com/dp/B0BWS25VCP">Carbon tubes ↗</a><a class="chip" href="https://www.amazon.com/dp/B0D51GPVTH">5-min epoxy ↗</a></div></li>
       <li class="rv"><div><h3>Fly</h3><p>Drone alone first, then with Pupper on a tether. Hover in AltHold, then Loiter once GPS has 8 or more satellites. Our first stable flight with Pupper was Nov 30 at 11:47 AM, at about 8% throttle intensity. Expect about 5 minutes per pack.</p><div class="pics"><figure><span class="ph"><img src="media/parts/lipo.png" alt="6S 5200 mAh LiPo" loading="lazy"></span><figcaption>6S 5200 mAh LiPo</figcaption></figure><figure><span class="ph"><img src="media/parts/flysky.png" alt="FS-i6X + iA6B" loading="lazy"></span><figcaption>FS-i6X + iA6B</figcaption></figure></div></div>
-        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://github.com/adoshi25/gemini_pupper/blob/flying-pupper-final/flight_stack/docs/TEST_CARD_loiter_hover.md">Loiter hover test card ↗</a><a class="chip" href="https://github.com/adoshi25/gemini_pupper/blob/flying-pupper-final/HANDOFF.md">Full handoff notes ↗</a></div></li>
+        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://github.com/adoshi25/Pupperster/blob/flying-pupper-final/flight_stack/docs/TEST_CARD_loiter_hover.md">Loiter hover test card ↗</a><a class="chip" href="https://github.com/adoshi25/Pupperster/blob/flying-pupper-final/HANDOFF.md">Full handoff notes ↗</a></div></li>
     </ol>
     <div class="claude rv">
       <div><h3>Build it with Claude</h3><p>Start a Claude chat that already knows the whole setup (parts, wiring, settings, the code and the safety rules) to plan your build, debug a wiring problem or adapt it to your own robot.</p><p class="note2" id="feedNote" aria-live="polite">Opens a new Claude chat with the whole setup already filled in. It's also copied to your clipboard, in case you need to paste it.</p></div>
@@ -322,7 +326,7 @@ footer p{max-width:380px}
     <div class="gem">
       <div class="rv">
         <div class="snip"><div class="lbl"><span>1 · Install on the Pupper</span></div>
-<pre><button class="copy" type="button">Copy</button><code>git clone -b flying-pupper-final https://github.com/adoshi25/gemini_pupper.git ~/gemini_pupper
+<pre><button class="copy" type="button">Copy</button><code>git clone -b flying-pupper-final https://github.com/adoshi25/Pupperster.git ~/gemini_pupper
 cd ~/gemini_pupper &amp;&amp; robot/setup.sh
 cd flight_stack &amp;&amp; python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt</code></pre></div>
@@ -335,7 +339,7 @@ cd ~/gemini_pupper &amp;&amp; robot/start.sh --kiosk</code></pre></div>
         <div class="say">3 · Say <q>Pupper, hover.</q> Pupper takes its flight pose, Gemini tells you what's next, and the pilot flips authority on. <q>Pupper, land</q> works any time, and <q>Pupper, fly over the fountain</q> uses cross.</div>
       </div>
       <div class="rv">
-        <div class="snip"><div class="lbl"><span>The tool Gemini calls</span><a href="https://github.com/adoshi25/gemini_pupper/blob/flying-pupper-final/lab/part7_flight.py">lab/part7_flight.py ↗</a></div>
+        <div class="snip"><div class="lbl"><span>The tool Gemini calls</span><a href="https://github.com/adoshi25/Pupperster/blob/flying-pupper-final/lab/part7_flight.py">lab/part7_flight.py ↗</a></div>
 <pre><code><span class="k">@tool</span>(
     <span class="s">"hop"</span>,
     <span class="s">"Pupper is attached under a drone. Use this when the user asks Pupper to hover,"</span>
@@ -350,7 +354,7 @@ cd ~/gemini_pupper &amp;&amp; robot/start.sh --kiosk</code></pre></div>
 
 <span class="c"># also: cross (fly forward over an obstacle, land on the far side),</span>
 <span class="c"># flight_pose and flight_status</span></code></pre></div>
-        <div class="btns"><a class="btn" href="https://github.com/adoshi25/gemini_pupper/tree/flying-pupper-final">View the code on GitHub ↗</a><a class="btn ghost" href="https://github.com/adoshi25/gemini_pupper/tree/flying-pupper-final/flight_stack">Flight stack ↗</a></div>
+        <div class="btns"><a class="btn" href="https://github.com/adoshi25/Pupperster/tree/flying-pupper-final">View the code on GitHub ↗</a><a class="btn ghost" href="https://github.com/adoshi25/Pupperster/tree/flying-pupper-final/flight_stack">Flight stack ↗</a></div>
       </div>
     </div>
   </div>
@@ -361,7 +365,7 @@ cd ~/gemini_pupper &amp;&amp; robot/start.sh --kiosk</code></pre></div>
     <div class="head rv"><div><span class="num">06</span><h2>Code &amp; <em>CAD</em></h2></div>
       <p>Gemini Pupper was created by Peng Xu (Google DeepMind) for CS123; Pupper by the CS123 team. Our additions live on the flying-pupper-final branch.</p></div>
     <div class="links4 rv">
-      <a class="card" href="https://github.com/adoshi25/gemini_pupper/tree/flying-pupper-final"><small>GitHub ↗</small><b>flying-pupper-final</b></a>
+      <a class="card" href="https://github.com/adoshi25/Pupperster/tree/flying-pupper-final"><small>GitHub ↗</small><b>flying-pupper-final</b></a>
       <a class="card" href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/7493f5545f3401ad883d0c4b"><small>Onshape ↗ · public</small><b>Original Pupper (CS123)</b></a>
       <a class="card" href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/40c10b755e8b6cf6f9c9cd13"><small>Onshape ↗ · public</small><b>Pupperster</b></a>
     </div>
@@ -427,13 +431,13 @@ cd ~/gemini_pupper &amp;&amp; robot/start.sh --kiosk</code></pre></div>
     <div><span class="mk">Pupperster</span><p>The budget flying robot dog. Stanford CS123, Fall 2026. Pupper by the CS123 team; Gemini Pupper by Peng Xu, Google DeepMind.</p></div>
     <div><h4>Project</h4><ul><li><a href="#film">Demo video</a></li><li><a href="#parts">Hardware</a></li><li><a href="#vision">Vision</a></li></ul></div>
     <div><h4>Build</h4><ul><li><a href="#build">Step by step</a></li><li><a href="#gemini">Gemini Pupper</a></li><li><a href="#cad">CAD</a></li></ul></div>
-    <div><h4>Source</h4><ul><li><a href="https://github.com/adoshi25/gemini_pupper/tree/flying-pupper-final">GitHub ↗</a></li><li><a href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/40c10b755e8b6cf6f9c9cd13">Onshape ↗</a></li></ul></div>
+    <div><h4>Source</h4><ul><li><a href="https://github.com/adoshi25/Pupperster/tree/flying-pupper-final">GitHub ↗</a></li><li><a href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/40c10b755e8b6cf6f9c9cd13">Onshape ↗</a></li></ul></div>
   </div>
 </footer>
 
 <script type="text/plain" id="setupText">I want to build Pupperster, the budget flying robot dog: a Stanford CS123 Pupper quadruped with a 10-inch quadcopter mounted on its back, flown by an ArduPilot flight controller and commanded by voice through Gemini Pupper. Please help me plan and build it, step by step, and check my work as I go. Here is the full setup that worked.
 
-Code: https://github.com/adoshi25/gemini_pupper/tree/flying-pupper-final (lab/part7_flight.py has the Gemini tools hop, cross, flight_pose and flight_status; flight_stack/ has the flight supervisor; HANDOFF.md and flight_stack/docs/TEST_CARD_loiter_hover.md have the full notes).
+Code: https://github.com/adoshi25/Pupperster/tree/flying-pupper-final (lab/part7_flight.py has the Gemini tools hop, cross, flight_pose and flight_status; flight_stack/ has the flight supervisor; HANDOFF.md and flight_stack/docs/TEST_CARD_loiter_hover.md have the full notes).
 CAD (Onshape, public): original Pupper https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/7493f5545f3401ad883d0c4b , Pupperster mounted https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/40c10b755e8b6cf6f9c9cd13 (instances are named BUY, CUT or PRINT)
 
 Parts used:

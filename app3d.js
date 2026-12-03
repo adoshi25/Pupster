@@ -213,28 +213,28 @@ return {upright,MAT,builders,wrap,makeStage,failed,studio,frameCam,buildPupper,w
 const {upright,MAT,builders,wrap,makeStage,failed,studio,frameCam,buildPupper,whenNear}=api||{};
 const P=[
  {g:'Robot',n:'Pupper quadruped',s:'The robot: twelve motors, a Raspberry Pi and a face screen, about 3.7 kg. Provided by CS123.',p:'',q:'×1',real:true,mk:buildPupper},
- {g:'Airframe',n:'Mark4 10" frame',s:'425 mm carbon X frame with a 30.5 mm stack mount (3TVol). Comes with plates, standoffs and screws.',p:'$27.99',q:'×1',u:'https://www.amazon.com/dp/B0GGMDRL9F',m:'frame'},
- {g:'Airframe',n:'3115 900KV motors',s:'Deeahdah PRO, 5 mm shaft, 19×19 mm mount. Four fly; we bought five to keep a spare.',p:'$34.99 each',q:'×4 used',u:'https://www.amazon.com/dp/B0FF4MKLWS',m:'motor'},
+ {g:'Airframe',n:'Mark4 10" frame',s:'425 mm carbon X frame with a 30.5 mm stack mount (3TVol). Comes with plates, standoffs and screws.',p:'',q:'×1',u:'https://www.amazon.com/dp/B0GGMDRL9F',m:'frame'},
+ {g:'Airframe',n:'3115 900KV motors',s:'Deeahdah PRO, 5 mm shaft, 19×19 mm mount. Four fly; we bought five to keep a spare.',p:'',q:'×4 used',u:'https://www.amazon.com/dp/B0FF4MKLWS',m:'motor'},
  {g:'Airframe',n:'10" tri-blade props',s:'HQProp MacroQuad 10×5×3, CW and CCW, 5 mm hole. Two packs for four props plus spares.',p:'',q:'×2 packs',u:'https://www.amazon.com/dp/B0GKQR9G2L',m:'prop'},
- {g:'Airframe',n:'Carbon tubes',s:'10×8×500 mm roll-wrapped carbon. The pack\'s two tubes are cut into the four mount legs.',p:'$21.95',q:'×1 pack',u:'https://www.amazon.com/dp/B0BWS25VCP',m:'tube'},
+ {g:'Airframe',n:'Carbon tubes',s:'10×8×500 mm roll-wrapped carbon. The pack\'s two tubes are cut into the four mount legs.',p:'',q:'×1 pack',u:'https://www.amazon.com/dp/B0BWS25VCP',m:'tube'},
  {g:'Electronics',n:'F405 + 55A ESC',s:'Radiolink F405 flight controller on a Flycolor 55A 4-in-1 ESC. Runs ArduCopter 4.7.',p:'',q:'×1',u:'https://www.amazon.com/dp/B0FL2L4BWL',m:'stack'},
- {g:'Electronics',n:'M10 GPS + compass',s:'SEQURE M10-25Q with a QMC5883L compass, on UART5 and I2C.',p:'$24.59',q:'×1',u:'https://www.amazon.com/dp/B0D7Q27CT1',m:'gps'},
- {g:'Electronics',n:'FS-i6X + iA6B',s:'FlySky transmitter and receiver in S.BUS: the safety pilot\'s controls. Takes 4 AA batteries.',p:'$59.99',q:'×1',u:'https://www.amazon.com/dp/B0744DPPL8',m:'radio'},
+ {g:'Electronics',n:'M10 GPS + compass',s:'SEQURE M10-25Q with a QMC5883L compass, on UART5 and I2C.',p:'',q:'×1',u:'https://www.amazon.com/dp/B0D7Q27CT1',m:'gps'},
+ {g:'Electronics',n:'FS-i6X + iA6B',s:'FlySky transmitter and receiver in S.BUS: the safety pilot\'s controls. Takes 4 AA batteries.',p:'',q:'×1',u:'https://www.amazon.com/dp/B0744DPPL8',m:'radio'},
  {g:'Power',n:'6S 5200 mAh LiPo',s:'OVONIC 100C with XT90, 140×55×43 mm, 732 g. About 5 minutes of flight per pack.',p:'',q:'×2',u:'https://www.amazon.com/dp/B0D2Y26G4Q',m:'battery'},
- {g:'Power',n:'C150 charger',s:'Haisito 1–6S balance charger, 150 W, about an hour per pack.',p:'$48.44',q:'×1',u:'https://www.amazon.com/dp/B0H6J7DZL2',m:'charger'},
- {g:'Printed mount',n:'Adapter plate v7b',s:'Screws under the quad\'s bottom plate with M3 arm screws 5 mm longer than stock; its four cups take the carbon legs.',p:'Printed',q:'×1',real:'meshes/frame_adapter_plate_v7b.json'},
- {g:'Printed mount',n:'Front bracket v15',s:'Bolts through Pupper\'s own cable clamp on each side of the head with 2× M2.5×14; the cup holds a front leg. Left and right versions.',p:'Printed',q:'×2 (L + R)',real:'meshes/front_bracket_L_v15.json'},
- {g:'Printed mount',n:'Rear clamp plate v8',s:'Replaces Pupper\'s two back clamps, reusing their 4× M2.5×8 screws; cable channels both sides and the rear leg sockets.',p:'Printed',q:'×1',real:'meshes/rear_clamp_plate_v8.json'},
- {g:'Printed mount',n:'Tube ring',s:'A sleeve on each end of a front carbon leg so it sits snugly in its 16.45 mm cup.',p:'Printed',q:'×2 per tube',real:'meshes/tube_ring.json'},
- {g:'Printed mount',n:'Prop guard',s:'For the first test flights. Prints as two halves (A with tree supports, B upside down), or one piece on a 280 mm bed.',p:'Printed',q:'×4',real:'meshes/prop_guard_x4.json'},
- {g:'Printed mount',n:'Bambu PLA Basic',s:'All printed parts: Bambu Lab X1 Carbon, 0.4 mm nozzle, 0.20 mm layers, 4 walls, 40% gyroid.',p:'',q:'×1 spool',u:'https://us.store.bambulab.com/products/pla-basic-filament',m:'spool'},
+ {g:'Power',n:'C150 charger',s:'Haisito 1–6S balance charger, 150 W, about an hour per pack.',p:'',q:'×1',u:'https://www.amazon.com/dp/B0H6J7DZL2',m:'charger'},
+ {g:'Printed mount',n:'Adapter plate v7b',s:'Screws under the quad\'s bottom plate with M3 arm screws 5 mm longer than stock; its four cups take the carbon legs.',p:'',q:'×1',real:'meshes/frame_adapter_plate_v7b.json'},
+ {g:'Printed mount',n:'Front bracket v15',s:'Bolts through Pupper\'s own cable clamp on each side of the head with 2× M2.5×14; the cup holds a front leg. Left and right versions.',p:'',q:'×2 (L + R)',real:'meshes/front_bracket_L_v15.json'},
+ {g:'Printed mount',n:'Rear clamp plate v8',s:'Replaces Pupper\'s two back clamps, reusing their 4× M2.5×8 screws; cable channels both sides and the rear leg sockets.',p:'',q:'×1',real:'meshes/rear_clamp_plate_v8.json'},
+ {g:'Printed mount',n:'Tube ring',s:'A sleeve on each end of a front carbon leg so it sits snugly in its 16.45 mm cup.',p:'',q:'×2 per tube',real:'meshes/tube_ring.json'},
+ {g:'Printed mount',n:'Prop guard',s:'For the first test flights. Prints as two halves (A with tree supports, B upside down), or one piece on a 280 mm bed.',p:'',q:'×4',real:'meshes/prop_guard_x4.json'},
+ {g:'Printed mount',n:'Bambu PLA Basic',s:'All printed parts: Bambu Lab X1 Carbon, 0.4 mm nozzle, 0.20 mm layers, 4 walls, 40% gyroid.',p:'',q:'×1 spool',u:'https://www.amazon.com/dp/B0DNDQ4JFD',m:'spool'},
 ];
 const tilesEl=document.getElementById('tiles');
 const hwView=document.getElementById('hwView');
 if(tilesEl&&hwView){
   const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const pad=n=>String(n).padStart(2,'0');
-  tilesEl.innerHTML=`<div class="grid5">${P.map((x,i)=>`<button type="button" class="tile" data-i="${i}" aria-pressed="false" title="${esc(x.g)}"><span class="th" id="th${i}"><i>${pad(i+1)}</i></span><span class="tn">${esc(x.n)}</span><small>${x.p?esc(x.p)+' · ':''}${esc(x.q)}</small>${x.real?'<small class="real">Real model</small>':''}</button>`).join('')}</div>`;
+  tilesEl.innerHTML=`<div class="grid5">${P.map((x,i)=>`<button type="button" class="tile" data-i="${i}" aria-pressed="false" title="${esc(x.g)}"><span class="th" id="th${i}"><i>${pad(i+1)}</i></span><span class="tn">${esc(x.n)}</span><small>${esc(x.q)}</small>${x.real?'<small class="real">Real model</small>':''}</button>`).join('')}</div>`;
   const tiles=[...tilesEl.querySelectorAll('.tile')];
   const $=id=>document.getElementById(id);
   const objs={};
@@ -245,7 +245,7 @@ if(tilesEl&&hwView){
   function pick(i){const x=P[i];want=i;
     tiles.forEach(t=>t.setAttribute('aria-pressed',String(+t.dataset.i===i)));
     $('hwIdx').textContent=`${pad(i+1)} / ${P.length}`;$('hwCat').textContent=x.g;$('hwName').textContent=x.n;$('hwSpec').textContent=x.s;
-    $('hwPrice').textContent=(x.p&&x.p!=='Printed'?x.p+'  ':'')+x.q;
+    $('hwPrice').textContent=x.q;
     $('hwLink').innerHTML=x.real?'<span class="chip" style="background:#e6f3ea;color:#1f7a42">Real model file</span>':`<a class="chip" href="${esc(x.u)}">${x.u.includes('amazon.')?'Amazon listing':'Product page'} ↗</a>`;
     if(stage){$('hwHint').textContent='Loading…';get(i).then(w=>{if(want===i){stage.show(w);$('hwHint').textContent='Drag to turn';}}).catch(e=>{if(want===i)failed(hwView,e)});}
   }
