@@ -234,7 +234,7 @@ footer p{max-width:380px}
 <script>document.documentElement.classList.add('js')</script>
 <nav id="nav" aria-label="Sections">
   <div class="wrap">
-    <div class="links"><a href="#film" id="toFilm">Demo video</a><a href="#cad">Design</a><a href="#parts">Hardware</a><a href="#build">Build</a><a href="#gemini">Gemini Pupper</a><a href="https://github.com/adoshi25/Pupster/tree/flying-pupper-final">GitHub ↗</a></div>
+    <div class="links"><a href="#vision">Vision</a><a href="#film" id="toFilm">Demo video</a><a href="#cad">Design</a><a href="#parts">Hardware</a><a href="#build">Build</a><a href="#gemini">Gemini Pupper</a><a href="https://github.com/adoshi25/Pupster/tree/flying-pupper-final">GitHub ↗</a></div>
   </div>
 </nav>
 
@@ -255,137 +255,9 @@ footer p{max-width:380px}
       <blockquote>Is it possible to build the <em>Tesla Roadster</em> of flying robot dogs?</blockquote>
     </div>
 </div></section>
-<section id="film">
-  <div class="wrap">
-    <div class="head rv"><div><span class="num">01</span><h2>Demo <em>video</em></h2></div></div>
-    <div class="media yt rv"><iframe src="https://www.youtube-nocookie.com/embed/JLUI21RAcbc?rel=0" title="Pupster demo video" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
-  </div>
-</section>
-
-<section id="cad">
-  <div class="wrap">
-    <div class="head rv"><div><span class="num">02</span><h2><em>Design</em></h2></div></div>
-    <div class="two">
-      <div class="cad rv"><div class="stage3d" id="cadA" aria-label="3D model of the Pupper quadruped, drag to rotate"><span class="tag">Original</span><span class="hint">Drag to turn</span></div>
-        <div class="row"><div><h3>Pupper quadruped</h3><p>The robot as designed by the Stanford CS123 team.</p></div>
-        <div class="btns"><a class="btn ghost" href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/7493f5545f3401ad883d0c4b">Open in Onshape ↗</a></div></div></div>
-      <div class="cad rv"><div class="stage3d" id="cadB" aria-label="3D model of Pupster, drag to rotate"><span class="tag">Ours</span><span class="hint">Drag to turn</span></div>
-        <div class="row"><div><h3>Pupster</h3><p>Pupper with our printed mount, carbon fiber legs, a Mark4 10" quad and our flight controller electronics setup.</p></div>
-        <div class="btns"><a class="btn ghost" href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/40c10b755e8b6cf6f9c9cd13">Open in Onshape ↗</a></div></div></div>
-    </div>
-  </div>
-</section>
-
-<section id="parts">
-  <div class="wrap">
-    <div class="head rv"><div><span class="num">03</span><h2><em>Hardware</em></h2></div>
-</div>
-    <div class="hw rv">
-      <div class="hwleft">
-        <div class="stage3d" id="hwView" aria-label="3D model of the selected part, drag to rotate"><span class="tag" id="hwIdx">01 / 15</span><span class="hint" id="hwHint">Drag to turn</span></div>
-        <div class="hwinfo"><div><div class="cat" id="hwCat"></div><div class="name" id="hwName"></div><p id="hwSpec"></p></div>
-          <div class="side"><span class="price" id="hwPrice"></span><span id="hwLink"></span></div></div>
-      </div>
-      <div class="tiles" id="tiles"></div>
-    </div>
-  </div>
-</section>
-
-<section id="build">
-  <div class="wrap">
-    <div class="head rv"><div><span class="num">04</span><h2>Build it <em>yourself</em></h2></div></div>
-    <ol class="steps">
-      <li class="rv"><div><h3>Get the parts</h3><p>Order everything in the hardware list. Charge both 6S packs on the balance charger (about an hour each) and check every cell before the first flight: one of ours arrived with a cell at 1.52 V.</p><div class="pics"><figure><span class="ph"><img src="media/parts/lipo.png" alt="6S 5200 mAh LiPo" loading="lazy"></span><figcaption>6S 5200 mAh LiPo</figcaption></figure><figure><span class="ph"><img src="media/parts/charger.png" alt="C150 charger" loading="lazy"></span><figcaption>C150 charger</figcaption></figure><figure><span class="ph"><img src="media/parts/chargelead.png" alt="XT90 charge lead" loading="lazy"></span><figcaption>XT90 charge lead</figcaption></figure></div></div>
-        <div class="links"><span class="lbl">Links</span><a class="chip" href="#parts">Parts list ↑</a><a class="chip" href="https://www.amazon.com/dp/B0D2Y26G4Q">6S 5200 mAh LiPo ↗</a><a class="chip" href="https://www.amazon.com/dp/B0H6J7DZL2">C150 charger ↗</a><a class="chip" href="https://www.amazon.com/dp/B09WMCCG28">XT90 charge lead ↗</a></div></li>
-      <li class="rv"><div><h3>Build the quad</h3><ul>
-        <li>Assemble the Mark4 10" frame. Mount the 3115 motors with M3×8 screws and blue threadlocker.</li>
-        <li>Stack the Radiolink F405 on the 55A 4-in-1 ESC (30.5 mm). Solder the XT90 pigtail and the 1000 µF capacitor to the ESC pads.</li>
-        <li>Receiver to the FC's i-BUS/SERVO side pins. GPS to UART5 (TX/RX) and I2C (compass); its cable had to be re-pinned.</li>
-        <li>Unplug connectors by the housing, never by the wires. We broke a flight controller that way.</li></ul><div class="pics"><figure><span class="ph"><img src="media/parts/frame.png" alt="Mark4 10-inch frame" loading="lazy"></span><figcaption>Mark4 10" frame</figcaption></figure><figure><span class="ph sm"><img src="media/parts/motor.png" alt="3115 900KV motor" loading="lazy"></span><figcaption>3115 900KV motor</figcaption></figure><figure><span class="ph"><img src="media/parts/stack.png" alt="F405 + 55A ESC" loading="lazy"></span><figcaption>F405 + 55A ESC</figcaption></figure><figure><span class="ph"><img src="media/parts/pigtails.png" alt="XT90 pigtails" loading="lazy"></span><figcaption>XT90 pigtails</figcaption></figure><figure><span class="ph"><img src="media/parts/m3screws.png" alt="M3 screw kit" loading="lazy"></span><figcaption>M3 screw kit</figcaption></figure><figure><span class="ph"><img src="media/parts/threadlocker.png" alt="Blue threadlocker" loading="lazy"></span><figcaption>Blue threadlocker</figcaption></figure></div></div>
-        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://www.amazon.com/dp/B0GGMDRL9F">Mark4 frame ↗</a><a class="chip" href="https://www.amazon.com/dp/B0FF4MKLWS">3115 motors ↗</a><a class="chip" href="https://www.amazon.com/dp/B0FL2L4BWL">F405 stack ↗</a><a class="chip" href="https://www.amazon.com/dp/B0F7XRBZWV">XT90 pigtails ↗</a><a class="chip" href="https://www.amazon.com/dp/B0FG2BRXL3">M3 screws ↗</a><a class="chip" href="https://www.amazon.com/dp/B0002UEMZ2">Threadlocker ↗</a></div></li>
-      <li class="rv"><div><h3>Flash ArduPilot</h3><p>Download <code>arducopter_with_bl.hex</code> (Copter → stable → RadiolinkF405). Betaflight's flasher refuses it, so use INAV Configurator: hold BOOT for DFU mode, full chip erase, flash. Later updates go through QGroundControl. Only one app can hold the USB port at a time.</p><div class="pics"><figure><span class="ph"><img src="media/parts/stack.png" alt="F405 + 55A ESC" loading="lazy"></span><figcaption>F405 + 55A ESC</figcaption></figure></div></div>
-        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://firmware.ardupilot.org/Copter/stable/RadiolinkF405/">ArduCopter firmware ↗</a><a class="chip" href="https://github.com/iNavFlight/inav-configurator/releases">INAV Configurator ↗</a></div></li>
-      <li class="rv"><div><h3>Set it up in QGroundControl</h3><ul>
-        <li>Set <code>AHRS_ORIENTATION = Roll180</code> and <code>COMPASS_ORIENT = Pitch180</code>.</li>
-        <li>Calibrate the accelerometer and level horizon indoors, the compass outside away from metal, then the radio. Reboot after each.</li>
-        <li>Props-out motor layout. Run the motor test at 6% with props off and check every corner spins the right way.</li></ul><div class="pics"><figure><span class="ph"><img src="media/parts/stack.png" alt="F405 + 55A ESC" loading="lazy"></span><figcaption>F405 + 55A ESC</figcaption></figure><figure><span class="ph sm"><img src="media/parts/motor.png" alt="3115 900KV motor" loading="lazy"></span><figcaption>3115 900KV motor</figcaption></figure></div></div>
-        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://docs.qgroundcontrol.com/master/en/qgc-user-guide/getting_started/download_and_install.html">QGroundControl ↗</a><a class="chip" href="https://ardupilot.org/copter/docs/common-accelerometer-calibration.html">Accel calibration ↗</a><a class="chip" href="https://ardupilot.org/copter/docs/connect-escs-and-motors.html">Motor order &amp; test ↗</a></div></li>
-      <li class="rv"><div><h3>Bind the remote</h3><p>FlySky FS-i6X, receiver output set to S.BUS. Knob VrA arms (full right) and disarms (full left); knob VrB picks Stabilize, AltHold or Loiter. Remote on before the battery goes in; battery out before the remote goes off.</p><div class="pics"><figure><span class="ph"><img src="media/parts/flysky.png" alt="FS-i6X + iA6B" loading="lazy"></span><figcaption>FS-i6X + iA6B</figcaption></figure><figure><span class="ph"><img src="media/parts/aa.png" alt="AA batteries" loading="lazy"></span><figcaption>AA batteries</figcaption></figure></div></div>
-        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://www.amazon.com/dp/B0744DPPL8">FS-i6X + FS-iA6B ↗</a><a class="chip" href="https://www.amazon.com/dp/B00O869KJE">AA batteries ↗</a></div></li>
-      <li class="rv"><div><h3>Print and mount</h3><ul>
-        <li>Print the current set on a Bambu Lab X1 Carbon (0.4 mm nozzle) in Bambu PLA Basic: 0.20 mm Standard, 4 walls, 40% gyroid. Print every part exactly as it imports; don't auto-orient.</li>
-        <li>Front brackets v15 (L and R): supports off, 6 mm brim, standing upright with the cup on top. Adapter plate v7b and rear clamp plate v8: flat side down, no supports. Tube rings: 2 per new front tube, open end up.</li>
-        <li>Prop guards for first flights: half A with tree supports and half B upside down, 4 of each; or one piece on a 280 mm bed.</li>
-        <li>Cut the carbon tube: front legs 2 &times; 77.9 mm, rear legs 2 &times; 94.3 mm. Put tube rings on both ends of the front tubes.</li>
-        <li>Rear clamp: 4 &times; M2.5&times;8 (reuse the back clamps' screws). Front brackets: 2 &times; M2.5&times;14 each, through Pupper's own cable clamp. Adapter plate: M3 arm screws 5 mm longer than stock, with washers.</li>
-        <li>Sand and clean every glued surface, use slow-cure epoxy, assemble with the drone level and let it cure 24 hours. Keep a safety cord from the frame to Pupper's handle for the first flights.</li></ul><div class="pics"><figure><span class="ph"><img src="media/parts/tubes.png" alt="Carbon tubes" loading="lazy"></span><figcaption>Carbon tubes</figcaption></figure><figure><span class="ph"><img src="media/parts/epoxy.png" alt="5-minute epoxy" loading="lazy"></span><figcaption>5-minute epoxy</figcaption></figure></div></div>
-        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/40c10b755e8b6cf6f9c9cd13">Parts in Onshape ↗</a><a class="chip" href="https://www.amazon.com/dp/B0DNDQ4JFD">Bambu PLA Basic ↗</a><a class="chip" href="https://www.amazon.com/dp/B0BWS25VCP">Carbon tubes ↗</a><a class="chip" href="https://www.amazon.com/dp/B0D51GPVTH">5-min epoxy ↗</a></div></li>
-      <li class="rv"><div><h3>Fly</h3><p>Drone alone first, then with Pupper on a tether. Hover in AltHold, then Loiter once GPS has 8 or more satellites. Our first stable flight with Pupper was Nov 30 at 11:47 AM, at about 8% throttle intensity. Expect about 5 minutes per pack.</p><div class="pics"><figure><span class="ph"><img src="media/parts/lipo.png" alt="6S 5200 mAh LiPo" loading="lazy"></span><figcaption>6S 5200 mAh LiPo</figcaption></figure><figure><span class="ph"><img src="media/parts/flysky.png" alt="FS-i6X + iA6B" loading="lazy"></span><figcaption>FS-i6X + iA6B</figcaption></figure></div></div>
-        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://github.com/adoshi25/Pupster/blob/flying-pupper-final/flight_stack/docs/TEST_CARD_loiter_hover.md">Loiter hover test card ↗</a><a class="chip" href="https://github.com/adoshi25/Pupster/blob/flying-pupper-final/HANDOFF.md">Full handoff notes ↗</a></div></li>
-    </ol>
-    <div class="claude rv">
-      <div><h3>Build it with Claude</h3><p>Start a Claude chat that already knows the whole setup (parts, wiring, settings, the code and the safety rules) to plan your build, debug a wiring problem or adapt it to your own robot.</p><p class="note2" id="feedNote" aria-live="polite">Opens a new Claude chat with the whole setup already filled in. It's also copied to your clipboard, in case you need to paste it.</p></div>
-      <div class="btns"><a class="btn" id="feedClaude" href="https://claude.ai/new" target="_blank" rel="noopener">Build it with Claude ↗</a></div>
-    </div>
-  </div>
-</section>
-
-<section id="gemini">
-  <div class="wrap">
-    <div class="head rv"><div><span class="num">05</span><h2>Gemini <em>Pupper</em></h2></div>
-      <p>Talk to Pupper and it flies. Gemini Live calls a <em>hop</em> tool on Pupper's Raspberry Pi; our flight service turns it into one short, bounded hop, and a safety pilot confirms with a switch.</p></div>
-    <div class="gem">
-      <div class="rv">
-        <div class="snip"><div class="lbl"><span>1 · Install on the Pupper</span></div>
-<pre><button class="copy" type="button">Copy</button><code>git clone -b flying-pupper-final https://github.com/adoshi25/Pupster.git ~/gemini_pupper
-cd ~/gemini_pupper &amp;&amp; robot/setup.sh
-cd flight_stack &amp;&amp; python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt</code></pre></div>
-        <div class="snip"><div class="lbl"><span>2 · Every flight</span></div>
-<pre><button class="copy" type="button">Copy</button><code><span class="c"># drone on the Pi's USB, GPS locked, mode on Loiter</span>
-cd ~/gemini_pupper/flight_stack
-.venv/bin/python -m flight.service \
-  --serial /dev/serial/by-id/usb-ArduPilot_* --supervised-flight-test
-cd ~/gemini_pupper &amp;&amp; robot/start.sh --kiosk</code></pre></div>
-        <div class="say">3 · Say <q>Pupper, hover.</q> Pupper takes its flight pose, Gemini tells you what's next, and the pilot flips authority on. <q>Pupper, land</q> works any time, and <q>Pupper, fly over the fountain</q> uses cross.</div>
-      </div>
-      <div class="rv">
-        <div class="snip"><div class="lbl"><span>The tool Gemini calls</span><a href="https://github.com/adoshi25/Pupster/blob/flying-pupper-final/lab/part7_flight.py">lab/part7_flight.py ↗</a></div>
-<pre><code><span class="k">@tool</span>(
-    <span class="s">"hop"</span>,
-    <span class="s">"Pupper is attached under a drone. Use this when the user asks Pupper to hover,"</span>
-    <span class="s">" fly, take off or hop: one short pilot-supervised hop, a low hover. Arm, climb"</span>
-    <span class="s">" gently to the height, hold, land, disarm."</span> + FLIGHT_RULES,
-    height=Param(<span class="s">"string"</span>, <span class="s">"Height in metres: 0.5 (default), or 1.0 if the user asks to go higher."</span>,
-                 enum=FLIGHT_HEIGHTS),
-    hold_seconds=Param(<span class="s">"number"</span>, <span class="s">"How long to hover at the height, 0 to 5 seconds."</span>),
-)
-<span class="k">async def</span> hop_tool(robot, height, hold_seconds):
-    <span class="k">return await</span> hop(robot, height, hold_seconds)
-
-<span class="c"># also: cross (fly forward over an obstacle, land on the far side),</span>
-<span class="c"># flight_pose and flight_status</span></code></pre></div>
-        <div class="btns"><a class="btn" href="https://github.com/adoshi25/Pupster/tree/flying-pupper-final">View the code on GitHub ↗</a><a class="btn ghost" href="https://github.com/adoshi25/Pupster/tree/flying-pupper-final/flight_stack">Flight stack ↗</a></div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="code">
-  <div class="wrap">
-    <div class="head rv"><div><span class="num">06</span><h2>Code &amp; <em>CAD</em></h2></div>
-      <p>Gemini Pupper was created by Peng Xu (Google DeepMind) for CS123; Pupper by the CS123 team. Our additions live on the flying-pupper-final branch.</p></div>
-    <div class="links4 rv">
-      <a class="card" href="https://github.com/adoshi25/Pupster/tree/flying-pupper-final"><small>GitHub ↗</small><b>flying-pupper-final</b></a>
-      <a class="card" href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/7493f5545f3401ad883d0c4b"><small>Onshape ↗ · public</small><b>Original Pupper (CS123)</b></a>
-      <a class="card" href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/40c10b755e8b6cf6f9c9cd13"><small>Onshape ↗ · public</small><b>Pupster</b></a>
-    </div>
-  </div>
-</section>
-
 <section id="vision">
   <div class="wrap">
-    <div class="head rv"><div><span class="num">07</span><h2><em>Vision</em></h2></div></div>
+    <div class="head rv"><div><span class="num">01</span><h2><em>Vision</em></h2></div></div>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="pup" viewBox="0 0 120 92">
   <g stroke="#121212" stroke-width="2" stroke-linecap="round">
     <line x1="14" y1="10" x2="106" y2="10"/><line x1="48" y1="12" x2="44" y2="34"/><line x1="74" y1="12" x2="78" y2="34"/>
@@ -432,6 +304,135 @@ cd ~/gemini_pupper &amp;&amp; robot/start.sh --kiosk</code></pre></div>
     </div>
   </div>
 </section>
+
+<section id="film">
+  <div class="wrap">
+    <div class="head rv"><div><span class="num">02</span><h2>Demo <em>video</em></h2></div></div>
+    <div class="media yt rv"><iframe src="https://www.youtube-nocookie.com/embed/JLUI21RAcbc?rel=0" title="Pupster demo video" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
+  </div>
+</section>
+
+<section id="cad">
+  <div class="wrap">
+    <div class="head rv"><div><span class="num">03</span><h2><em>Design</em></h2></div></div>
+    <div class="two">
+      <div class="cad rv"><div class="stage3d" id="cadA" aria-label="3D model of the Pupper quadruped, drag to rotate"><span class="tag">Original</span><span class="hint">Drag to turn</span></div>
+        <div class="row"><div><h3>Pupper quadruped</h3><p>The robot as designed by the Stanford CS123 team.</p></div>
+        <div class="btns"><a class="btn ghost" href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/7493f5545f3401ad883d0c4b">Open in Onshape ↗</a></div></div></div>
+      <div class="cad rv"><div class="stage3d" id="cadB" aria-label="3D model of Pupster, drag to rotate"><span class="tag">Ours</span><span class="hint">Drag to turn</span></div>
+        <div class="row"><div><h3>Pupster</h3><p>Pupper with our printed mount, carbon fiber legs, a Mark4 10" quad and our flight controller electronics setup.</p></div>
+        <div class="btns"><a class="btn ghost" href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/40c10b755e8b6cf6f9c9cd13">Open in Onshape ↗</a></div></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="parts">
+  <div class="wrap">
+    <div class="head rv"><div><span class="num">04</span><h2><em>Hardware</em></h2></div>
+</div>
+    <div class="hw rv">
+      <div class="hwleft">
+        <div class="stage3d" id="hwView" aria-label="3D model of the selected part, drag to rotate"><span class="tag" id="hwIdx">01 / 15</span><span class="hint" id="hwHint">Drag to turn</span></div>
+        <div class="hwinfo"><div><div class="cat" id="hwCat"></div><div class="name" id="hwName"></div><p id="hwSpec"></p></div>
+          <div class="side"><span class="price" id="hwPrice"></span><span id="hwLink"></span></div></div>
+      </div>
+      <div class="tiles" id="tiles"></div>
+    </div>
+  </div>
+</section>
+
+<section id="build">
+  <div class="wrap">
+    <div class="head rv"><div><span class="num">05</span><h2>Build it <em>yourself</em></h2></div></div>
+    <ol class="steps">
+      <li class="rv"><div><h3>Get the parts</h3><p>Order everything in the hardware list. Charge both 6S packs on the balance charger (about an hour each) and check every cell before the first flight: one of ours arrived with a cell at 1.52 V.</p><div class="pics"><figure><span class="ph"><img src="media/parts/lipo.png" alt="6S 5200 mAh LiPo" loading="lazy"></span><figcaption>6S 5200 mAh LiPo</figcaption></figure><figure><span class="ph"><img src="media/parts/charger.png" alt="C150 charger" loading="lazy"></span><figcaption>C150 charger</figcaption></figure><figure><span class="ph"><img src="media/parts/chargelead.png" alt="XT90 charge lead" loading="lazy"></span><figcaption>XT90 charge lead</figcaption></figure></div></div>
+        <div class="links"><span class="lbl">Links</span><a class="chip" href="#parts">Parts list ↑</a><a class="chip" href="https://www.amazon.com/dp/B0D2Y26G4Q">6S 5200 mAh LiPo ↗</a><a class="chip" href="https://www.amazon.com/dp/B0H6J7DZL2">C150 charger ↗</a><a class="chip" href="https://www.amazon.com/dp/B09WMCCG28">XT90 charge lead ↗</a></div></li>
+      <li class="rv"><div><h3>Build the quad</h3><ul>
+        <li>Assemble the Mark4 10" frame. Mount the 3115 motors with M3×8 screws and blue threadlocker.</li>
+        <li>Stack the Radiolink F405 on the 55A 4-in-1 ESC (30.5 mm). Solder the XT90 pigtail and the 1000 µF capacitor to the ESC pads.</li>
+        <li>Receiver to the FC's i-BUS/SERVO side pins. GPS to UART5 (TX/RX) and I2C (compass); its cable had to be re-pinned.</li>
+        <li>Unplug connectors by the housing, never by the wires. We broke a flight controller that way.</li></ul><div class="pics"><figure><span class="ph"><img src="media/parts/frame.png" alt="Mark4 10-inch frame" loading="lazy"></span><figcaption>Mark4 10" frame</figcaption></figure><figure><span class="ph sm"><img src="media/parts/motor.png" alt="3115 900KV motor" loading="lazy"></span><figcaption>3115 900KV motor</figcaption></figure><figure><span class="ph"><img src="media/parts/stack.png" alt="F405 + 55A ESC" loading="lazy"></span><figcaption>F405 + 55A ESC</figcaption></figure><figure><span class="ph"><img src="media/parts/pigtails.png" alt="XT90 pigtails" loading="lazy"></span><figcaption>XT90 pigtails</figcaption></figure><figure><span class="ph"><img src="media/parts/m3screws.png" alt="M3 screw kit" loading="lazy"></span><figcaption>M3 screw kit</figcaption></figure><figure><span class="ph"><img src="media/parts/threadlocker.png" alt="Blue threadlocker" loading="lazy"></span><figcaption>Blue threadlocker</figcaption></figure></div></div>
+        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://www.amazon.com/dp/B0GGMDRL9F">Mark4 frame ↗</a><a class="chip" href="https://www.amazon.com/dp/B0FF4MKLWS">3115 motors ↗</a><a class="chip" href="https://www.amazon.com/dp/B0FL2L4BWL">F405 stack ↗</a><a class="chip" href="https://www.amazon.com/dp/B0F7XRBZWV">XT90 pigtails ↗</a><a class="chip" href="https://www.amazon.com/dp/B0FG2BRXL3">M3 screws ↗</a><a class="chip" href="https://www.amazon.com/dp/B0002UEMZ2">Threadlocker ↗</a></div></li>
+      <li class="rv"><div><h3>Flash ArduPilot</h3><p>Download <code>arducopter_with_bl.hex</code> (Copter → stable → RadiolinkF405). Betaflight's flasher refuses it, so use INAV Configurator: hold BOOT for DFU mode, full chip erase, flash. Later updates go through QGroundControl. Only one app can hold the USB port at a time.</p><div class="pics"><figure><span class="ph"><img src="media/parts/stack.png" alt="F405 + 55A ESC" loading="lazy"></span><figcaption>F405 + 55A ESC</figcaption></figure></div></div>
+        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://firmware.ardupilot.org/Copter/stable/RadiolinkF405/">ArduCopter firmware ↗</a><a class="chip" href="https://github.com/iNavFlight/inav-configurator/releases">INAV Configurator ↗</a></div></li>
+      <li class="rv"><div><h3>Set it up in QGroundControl</h3><ul>
+        <li>Set <code>AHRS_ORIENTATION = Roll180</code> and <code>COMPASS_ORIENT = Pitch180</code>.</li>
+        <li>Calibrate the accelerometer and level horizon indoors, the compass outside away from metal, then the radio. Reboot after each.</li>
+        <li>Props-out motor layout. Run the motor test at 6% with props off and check every corner spins the right way.</li></ul><div class="pics"><figure><span class="ph"><img src="media/parts/stack.png" alt="F405 + 55A ESC" loading="lazy"></span><figcaption>F405 + 55A ESC</figcaption></figure><figure><span class="ph sm"><img src="media/parts/motor.png" alt="3115 900KV motor" loading="lazy"></span><figcaption>3115 900KV motor</figcaption></figure></div></div>
+        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://docs.qgroundcontrol.com/master/en/qgc-user-guide/getting_started/download_and_install.html">QGroundControl ↗</a><a class="chip" href="https://ardupilot.org/copter/docs/common-accelerometer-calibration.html">Accel calibration ↗</a><a class="chip" href="https://ardupilot.org/copter/docs/connect-escs-and-motors.html">Motor order &amp; test ↗</a></div></li>
+      <li class="rv"><div><h3>Bind the remote</h3><p>FlySky FS-i6X, receiver output set to S.BUS. Knob VrA arms (full right) and disarms (full left); knob VrB picks Stabilize, AltHold or Loiter. Remote on before the battery goes in; battery out before the remote goes off.</p><div class="pics"><figure><span class="ph"><img src="media/parts/flysky.png" alt="FS-i6X + iA6B" loading="lazy"></span><figcaption>FS-i6X + iA6B</figcaption></figure><figure><span class="ph"><img src="media/parts/aa.png" alt="AA batteries" loading="lazy"></span><figcaption>AA batteries</figcaption></figure></div></div>
+        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://www.amazon.com/dp/B0744DPPL8">FS-i6X + FS-iA6B ↗</a><a class="chip" href="https://www.amazon.com/dp/B00O869KJE">AA batteries ↗</a></div></li>
+      <li class="rv"><div><h3>Print and mount</h3><ul>
+        <li>Print the current set on a Bambu Lab X1 Carbon (0.4 mm nozzle) in Bambu PLA Basic: 0.20 mm Standard, 4 walls, 40% gyroid. Print every part exactly as it imports; don't auto-orient.</li>
+        <li>Front brackets v15 (L and R): supports off, 6 mm brim, standing upright with the cup on top. Adapter plate v7b and rear clamp plate v8: flat side down, no supports. Tube rings: 2 per new front tube, open end up.</li>
+        <li>Prop guards for first flights: half A with tree supports and half B upside down, 4 of each; or one piece on a 280 mm bed.</li>
+        <li>Cut the carbon tube: front legs 2 &times; 77.9 mm, rear legs 2 &times; 94.3 mm. Put tube rings on both ends of the front tubes.</li>
+        <li>Rear clamp: 4 &times; M2.5&times;8 (reuse the back clamps' screws). Front brackets: 2 &times; M2.5&times;14 each, through Pupper's own cable clamp. Adapter plate: M3 arm screws 5 mm longer than stock, with washers.</li>
+        <li>Sand and clean every glued surface, use slow-cure epoxy, assemble with the drone level and let it cure 24 hours. Keep a safety cord from the frame to Pupper's handle for the first flights.</li></ul><div class="pics"><figure><span class="ph"><img src="media/parts/tubes.png" alt="Carbon tubes" loading="lazy"></span><figcaption>Carbon tubes</figcaption></figure><figure><span class="ph"><img src="media/parts/epoxy.png" alt="5-minute epoxy" loading="lazy"></span><figcaption>5-minute epoxy</figcaption></figure></div></div>
+        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/40c10b755e8b6cf6f9c9cd13">Parts in Onshape ↗</a><a class="chip" href="https://www.amazon.com/dp/B0DNDQ4JFD">Bambu PLA Basic ↗</a><a class="chip" href="https://www.amazon.com/dp/B0BWS25VCP">Carbon tubes ↗</a><a class="chip" href="https://www.amazon.com/dp/B0D51GPVTH">5-min epoxy ↗</a></div></li>
+      <li class="rv"><div><h3>Fly</h3><p>Drone alone first, then with Pupper on a tether. Hover in AltHold, then Loiter once GPS has 8 or more satellites. Our first stable flight with Pupper was Nov 30 at 11:47 AM, at about 8% throttle intensity. Expect about 5 minutes per pack.</p><div class="pics"><figure><span class="ph"><img src="media/parts/lipo.png" alt="6S 5200 mAh LiPo" loading="lazy"></span><figcaption>6S 5200 mAh LiPo</figcaption></figure><figure><span class="ph"><img src="media/parts/flysky.png" alt="FS-i6X + iA6B" loading="lazy"></span><figcaption>FS-i6X + iA6B</figcaption></figure></div></div>
+        <div class="links"><span class="lbl">Links</span><a class="chip" href="https://github.com/adoshi25/Pupster/blob/flying-pupper-final/flight_stack/docs/TEST_CARD_loiter_hover.md">Loiter hover test card ↗</a><a class="chip" href="https://github.com/adoshi25/Pupster/blob/flying-pupper-final/HANDOFF.md">Full handoff notes ↗</a></div></li>
+    </ol>
+    <div class="claude rv">
+      <div><h3>Build it with Claude</h3><p>Start a Claude chat that already knows the whole setup (parts, wiring, settings, the code and the safety rules) to plan your build, debug a wiring problem or adapt it to your own robot.</p><p class="note2" id="feedNote" aria-live="polite">Opens a new Claude chat with the whole setup already filled in. It's also copied to your clipboard, in case you need to paste it.</p></div>
+      <div class="btns"><a class="btn" id="feedClaude" href="https://claude.ai/new" target="_blank" rel="noopener">Build it with Claude ↗</a></div>
+    </div>
+  </div>
+</section>
+
+<section id="gemini">
+  <div class="wrap">
+    <div class="head rv"><div><span class="num">06</span><h2>Gemini <em>Pupper</em></h2></div>
+      <p>Talk to Pupper and it flies. Gemini Live calls a <em>hop</em> tool on Pupper's Raspberry Pi; our flight service turns it into one short, bounded hop, and a safety pilot confirms with a switch.</p></div>
+    <div class="gem">
+      <div class="rv">
+        <div class="snip"><div class="lbl"><span>1 · Install on the Pupper</span></div>
+<pre><button class="copy" type="button">Copy</button><code>git clone -b flying-pupper-final https://github.com/adoshi25/Pupster.git ~/gemini_pupper
+cd ~/gemini_pupper &amp;&amp; robot/setup.sh
+cd flight_stack &amp;&amp; python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt</code></pre></div>
+        <div class="snip"><div class="lbl"><span>2 · Every flight</span></div>
+<pre><button class="copy" type="button">Copy</button><code><span class="c"># drone on the Pi's USB, GPS locked, mode on Loiter</span>
+cd ~/gemini_pupper/flight_stack
+.venv/bin/python -m flight.service \
+  --serial /dev/serial/by-id/usb-ArduPilot_* --supervised-flight-test
+cd ~/gemini_pupper &amp;&amp; robot/start.sh --kiosk</code></pre></div>
+        <div class="say">3 · Say <q>Pupper, hover.</q> Pupper takes its flight pose, Gemini tells you what's next, and the pilot flips authority on. <q>Pupper, land</q> works any time, and <q>Pupper, fly over the fountain</q> uses cross.</div>
+      </div>
+      <div class="rv">
+        <div class="snip"><div class="lbl"><span>The tool Gemini calls</span><a href="https://github.com/adoshi25/Pupster/blob/flying-pupper-final/lab/part7_flight.py">lab/part7_flight.py ↗</a></div>
+<pre><code><span class="k">@tool</span>(
+    <span class="s">"hop"</span>,
+    <span class="s">"Pupper is attached under a drone. Use this when the user asks Pupper to hover,"</span>
+    <span class="s">" fly, take off or hop: one short pilot-supervised hop, a low hover. Arm, climb"</span>
+    <span class="s">" gently to the height, hold, land, disarm."</span> + FLIGHT_RULES,
+    height=Param(<span class="s">"string"</span>, <span class="s">"Height in metres: 0.5 (default), or 1.0 if the user asks to go higher."</span>,
+                 enum=FLIGHT_HEIGHTS),
+    hold_seconds=Param(<span class="s">"number"</span>, <span class="s">"How long to hover at the height, 0 to 5 seconds."</span>),
+)
+<span class="k">async def</span> hop_tool(robot, height, hold_seconds):
+    <span class="k">return await</span> hop(robot, height, hold_seconds)
+
+<span class="c"># also: cross (fly forward over an obstacle, land on the far side),</span>
+<span class="c"># flight_pose and flight_status</span></code></pre></div>
+        <div class="btns"><a class="btn" href="https://github.com/adoshi25/Pupster/tree/flying-pupper-final">View the code on GitHub ↗</a><a class="btn ghost" href="https://github.com/adoshi25/Pupster/tree/flying-pupper-final/flight_stack">Flight stack ↗</a></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="code">
+  <div class="wrap">
+    <div class="head rv"><div><span class="num">07</span><h2>Code &amp; <em>CAD</em></h2></div>
+      <p>Gemini Pupper was created by Peng Xu (Google DeepMind) for CS123; Pupper by the CS123 team. Our additions live on the flying-pupper-final branch.</p></div>
+    <div class="links4 rv">
+      <a class="card" href="https://github.com/adoshi25/Pupster/tree/flying-pupper-final"><small>GitHub ↗</small><b>flying-pupper-final</b></a>
+      <a class="card" href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/7493f5545f3401ad883d0c4b"><small>Onshape ↗ · public</small><b>Original Pupper (CS123)</b></a>
+      <a class="card" href="https://cad.onshape.com/documents/72cd81e13a0232d55199f5c9/w/c1ff34cfce604b3d1b72404a/e/40c10b755e8b6cf6f9c9cd13"><small>Onshape ↗ · public</small><b>Pupster</b></a>
+    </div>
+  </div>
+</section>
+
 </main>
 
 <footer>
